@@ -7,6 +7,11 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `release-tag` workflow: creates the annotated `vX.Y.Z` tag when a new released version lands
+  in this changelog on `main` (and back-fills older tags on manual dispatch). `contents: write`
+  is granted to that one job; it checks out and runs no repository code.
+
 ## [0.2.0] - 2026-12-02
 
 Minor release: new detectors and fixes, no change to the `Engine`/adapter API or the finding
