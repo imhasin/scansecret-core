@@ -1008,13 +1008,57 @@ content_rules:
     group: val
     validators: [jwt]
     regex: |-
-      \b(?P<val>eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{10,})
+      \b(?P<val>eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*+)
     tests:
       ext: .txt
       match:
         - 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c'
 
   # =================================================================== network gear & infra
+  - id: net.snmpv3-key-assignment
+    name: "SNMPv3 auth/priv passphrase"
+    severity: high
+    category: credential
+    confidence: 0.7
+    keywords: [authkey, privkey, auth_key, priv_key, auth-key, priv-key, authpass, privpass, auth_pass, priv_pass, auth-pass, priv-pass, authenticationpass, privacypass, authentication_pass, privacy_pass, authentication-pass, privacy-pass]
+    group: val
+    judge: password
+    boost: [snmp, usm, v3, sha, md5, aes, des]
+    regex: |-
+      (?i)\b(?P<key>(?:snmp[_\-]?)?(?:v3[_\-]?)?(?:auth(?:entication)?|priv(?:acy)?)[_\-]?(?:key|pass(?:word|phrase)?))\b["']?[ \t]*(?::=|=>|[:=])[ \t]*["']?(?P<val>[^\s"'`<>;,]{6,120})
+    hint: "SNMPv3 USM passphrase: with the username it gives authenticated (and with priv, decrypted) SNMP access - try it with snmpwalk -v3 -l authPriv."
+    tests:
+      ext: .txt
+      match:
+        - "authkey: MyAuthKey123!"
+        - "v3_privkey = Priv-Key-2026!"
+        - "SNMP_AUTH_PASS='Usm-Auth-77x'"
+        - "privacy_passphrase: Zx9kLm2pQ7wRt"
+      nomatch:
+        - "authkey: ${SNMP_AUTHKEY}"
+        - "auth_key: required"
+        - "authPassword: <password>"
+
+  - id: net.snmp-createuser
+    name: "net-snmp createUser line with passphrases"
+    severity: high
+    category: credential
+    confidence: 0.85
+    keywords: [createuser]
+    group: val
+    judge: password
+    regex: |-
+      (?im)^[ \t]*createUser[ \t]+(?:-e[ \t]+\S+[ \t]+)?\S+[ \t]+(?:MD5|SHA(?:-?\d{3})?)[ \t]+["']?(?P<val>[^\s"']{8,120})["']?
+    hint: "net-snmp USM user with its auth passphrase in clear (snmpd.conf / /var/lib/snmp/snmpd.conf)."
+    tests:
+      ext: .conf
+      match:
+        - 'createUser bob SHA "Bob-Auth-2026x" AES "Bob-Priv-2026x"'
+        - "createUser -e 0x8000000001020304 admin SHA-256 AuthPass-991 AES PrivPass-991"
+      nomatch:
+        - "createUser bob SHA"
+        - "# createUser username (MD5|SHA) authpassphrase"
+
   - id: net.cisco-type7
     name: "Cisco type 7 password (trivially reversible)"
     severity: high
@@ -1022,6 +1066,7 @@ content_rules:
     confidence: 0.9
     keywords: [" 7 "]
     group: val
+    validators: [cisco_type7]
     regex: |-
       (?im)\b(?:password|secret|key|key-string)\s+7\s+(?P<val>[0-9A-F]{6,})\b
     tests:

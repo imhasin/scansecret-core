@@ -124,7 +124,7 @@ def jwt(secret: str, match: str) -> Verdict:
     if isinstance(p, dict):
         for k in ("sub", "email", "upn", "preferred_username", "unique_name"):
             if k in p:
-                note += f" {k}={p[k]}"
+                note += f" {k}={str(p[k])[:80]}"
                 break
         if str(h.get("alg", "")).lower() == "none":
             note += " (unsigned)"
@@ -136,7 +136,7 @@ def jwt(secret: str, match: str) -> Verdict:
             if float(p["exp"]) < time.time():
                 note += " [expired]"
                 return Verdict(conf=-0.1, note=note, severity="low")
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             pass
     return Verdict(conf=0.1, note=note, severity=sev)
 
@@ -168,6 +168,33 @@ def not_uuid(secret: str, match: str) -> Verdict:
 @validator("not_repeating")
 def not_repeating(secret: str, match: str) -> Verdict:
     return DROP if mostly_repeating(secret) else OK
+
+
+_CISCO7_XLAT = b"dsfd;kfoA,.iyewrkldJKDHSUBsgvca69834ncxv9873254k;fg87"
+
+
+@validator("cisco_type7")
+def cisco_type7(secret: str, match: str) -> Verdict:
+    """Cisco type 7 is a fixed XOR, not a hash: decode it so the finding
+    shows the actual password. Undecodable/odd-length values are dropped."""
+    s = secret.strip()
+    if len(s) < 4 or len(s) % 2 or len(s) > 2 + 2 * 128 or not s[:2].isdigit():
+        return DROP
+    seed = int(s[:2])
+    if seed > 15:
+        return DROP
+    try:
+        raw = bytes.fromhex(s[2:])
+    except ValueError:
+        return DROP
+    out = bytes(b ^ _CISCO7_XLAT[(seed + i) % len(_CISCO7_XLAT)] for i, b in enumerate(raw))
+    try:
+        plain = out.decode("ascii")
+    except UnicodeDecodeError:
+        return DROP
+    if not plain.isprintable():
+        return DROP
+    return Verdict(conf=0.05, note=f"type 7 decodes to: {plain}", secret=plain)
 
 
 _FMT_OR_PATH = re.compile(r"%[-+ #0-9.]*[sdixXuflc]|\{\d*\}|[\\/]|^\$|^[A-Z][a-z]+(?:[A-Z][a-z]+)+$|^\d+(?:[.:\-]\d+)+$")
