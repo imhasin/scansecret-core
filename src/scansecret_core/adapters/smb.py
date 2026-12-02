@@ -241,7 +241,7 @@ class SMBBackend(Backend):
                 self.conn.closeFile(tid, fid)
             except Exception:
                 pass
-        return bytes(buf)
+        return bytes(buf[:limit])  # a server may return more than asked
 
     def close(self) -> None:
         try:
@@ -272,7 +272,8 @@ class LocalBackend(Backend):
         return ShareInfo(share, "", "disk", os.path.isdir(self.root))
 
     def _p(self, path: str) -> str:
-        return os.path.join(self.root, *[x for x in path.replace("\\", "/").split("/") if x])
+        # ".." components are dropped so a crafted relative path can't leave root
+        return os.path.join(self.root, *[x for x in path.replace("\\", "/").split("/") if x and x not in (".", "..")])
 
     def list_dir(self, share: str, path: str) -> List[Entry]:
         out: List[Entry] = []

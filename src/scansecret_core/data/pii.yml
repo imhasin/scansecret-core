@@ -96,7 +96,7 @@ content_rules:
     boost: [account, checking, savings, ach, wire, deposit, bank]
     collapse: true
     regex: |-
-      (?i)\b(?:routing|aba|rtn|transit)(?:[ _\-]?(?:number|no|num|#))?[ \t]*[:=#"'|,\-]{0,3}[ \t]*(?P<val>\d{9})(?!\d)
+      (?i)\b(?:routing|aba|rtn|transit)(?:[ _\-]?(?:number|no|num|#))?(?>[ \t]*[:=#"'|,\-]{0,3}[ \t]*)(?P<val>\d{9})(?!\d)
     hint: "Routing + account number pairs are enough to initiate ACH debits."
     tests:
       ext: .txt
@@ -118,7 +118,7 @@ content_rules:
     collapse: true
     density: 3
     regex: |-
-      (?<![\d.\-/\\])(?P<val>\d{9})(?![\d\-/.])
+      (?<![\w.\-/\\])(?P<val>\d{9})(?![\w\-/.])
     tests:
       ext: .csv
       match:
@@ -137,7 +137,7 @@ content_rules:
     boost: [routing, swift, iban, sort code, checking, savings]
     collapse: true
     regex: |-
-      (?i)\b(?:(?:bank|checking|savings|beneficiary|payee|dda)\s+)?(?:account|acct|a/c)(?:[ _]?(?:number|no\.?|num|#))?[ \t]*[:=#\-|]?[ \t]*(?P<val>\d{8,17})(?!\d)
+      (?i)\b(?:(?:bank|checking|savings|beneficiary|payee|dda)\s+)?(?:account|acct|a/c)(?:[ _]?(?:number|no\.?|num|#))?(?>[ \t]*[:=#\-|]?[ \t]*)(?P<val>\d{8,17})(?!\d)
     allow_regexes: ['^(\d)\1+$', '^0+$', '^1234567']
     tests:
       ext: .txt
@@ -226,7 +226,7 @@ content_rules:
     require: [card, visa, mastercard, amex, expiry, expiration, exp, pan]
     collapse: true
     regex: |-
-      (?i)\b(?:cvv2?|cvc2?|cid|card verification(?: value| code)?)[ \t]*[:=#\-"'|,]?[ \t]*(?P<val>\d{3,4})(?!\d)
+      (?i)\b(?:cvv2?|cvc2?|cid|card verification(?: value| code)?)(?>[ \t]*[:=#\-"'|,]?[ \t]*)(?P<val>\d{3,4})(?!\d)
     tests:
       ext: .txt
       match:
@@ -246,7 +246,7 @@ content_rules:
     boost: [w-9, w9, 1099, irs, employer, entity, tax]
     collapse: true
     regex: |-
-      (?i)\b(?:ein|fein|tin|tax[ _]?id|employer[ _]id(?:entification)?(?:[ _]number)?|taxpayer[ _]id\w*)\b[ \t]*[:=#\-|,"']?[ \t]*(?P<val>\d{2}-?\d{7})(?!\d)
+      (?i)\b(?:ein|fein|tin|tax[ _]?id|employer[ _]id(?:entification)?(?:[ _]number)?|taxpayer[ _]id\w*)\b(?>[ \t]*[:=#\-|,"']?[ \t]*)(?P<val>\d{2}-?\d{7})(?!\d)
     tests:
       ext: .txt
       match:
@@ -287,7 +287,7 @@ content_rules:
     collapse: true
     density: 4
     regex: |-
-      (?i)\b(?:salary|annual[ _]comp\w*|base[ _]pay|gross[ _]pay|net[ _]pay|total[ _]comp\w*|bonus)\b[ \t]*[:=|\t,][ \t]*(?:[$€£]\s?)?(?P<val>\d{2,3}(?:[,.]?\d{3})+(?:\.\d\d)?)
+      (?i)\b(?:salary|annual[ _]comp\w*|base[ _]pay|gross[ _]pay|net[ _]pay|total[ _]comp\w*|bonus)\b(?>[ \t]*[:=|\t,][ \t]*)(?:[$€£]\s?)?(?P<val>\d{2,3}(?:[,.]?\d{3})+(?:\.\d\d)?)
     tests:
       ext: .txt
       match:

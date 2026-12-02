@@ -33,6 +33,10 @@ DEFAULT_EXCLUDE_DIRS = (
 )
 
 GITIGNORE_FILENAME = ".gitignore"
+# Default-excluded VCS dirs are skipped wholesale (object stores are huge and mostly noise), but
+# their remote config is where a clone URL with embedded credentials lives
+# (https://user:token@host/repo.git) - the engine has a rule for exactly that file. Read just these.
+EXCLUDED_DIR_KEEP = {".git": ("config",), ".hg": ("hgrc",)}
 
 
 @dataclass
@@ -152,6 +156,35 @@ class Walker:
             return None
         return (st.st_dev, st.st_ino)
 
+    def _kept_from_excluded(self, e, rel: str) -> Iterator[WalkEntry]:
+        """From a default-excluded VCS dir, yield only its small remote-config file(s). Never
+        follows a symlinked dir or a symlinked/non-regular config file."""
+        keep = EXCLUDED_DIR_KEEP.get(e.name)
+        if not keep:
+            return
+        try:
+            if e.is_symlink() or not e.is_dir(follow_symlinks=False):
+                return
+        except OSError:
+            return
+        for fname in keep:
+            path = os.path.join(e.path, fname)
+            try:
+                st = os.lstat(path)
+            except OSError:
+                continue
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            self.stats.files_seen += 1
+            if self.stats.files_seen > self.max_files:
+                self.stats.cap_hit = True
+                return
+            if self.max_total_bytes and self.stats.bytes_seen + st.st_size > self.max_total_bytes:
+                self.stats.cap_hit = True
+                return
+            self.stats.bytes_seen += st.st_size
+            yield WalkEntry(abspath=path, relpath=f"{rel}/{fname}", size=st.st_size, mtime=st.st_mtime, is_symlink=False)
+
     def walk(self) -> Iterator[WalkEntry]:
         yield from self._walk_dir(self.root, "", self.exclude, depth=0)
 
@@ -192,8 +225,12 @@ class Walker:
                 return
             name = e.name
             rel = f"{reldir}/{name}" if reldir else name
-            if name in self.exclude_dirs or _matches_any(name, rel, excludes):
+            if _matches_any(name, rel, excludes):
                 self.stats.files_skipped_excluded += 1
+                continue
+            if name in self.exclude_dirs:
+                self.stats.files_skipped_excluded += 1
+                yield from self._kept_from_excluded(e, rel)
                 continue
             try:
                 is_symlink = e.is_symlink()

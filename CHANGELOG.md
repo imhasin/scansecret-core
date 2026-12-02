@@ -6,12 +6,31 @@ git tags.
 
 ## [Unreleased]
 
-- Still living at `imhasin/smb-sharesift` under a `#subdirectory=` git dependency pending
-  `imhasin/scansecret-core` being created as its own repo and this package's history being
-  pushed there. Once that happens, downstream tools repoint from
-  `scansecret-core @ git+https://github.com/imhasin/smb-sharesift.git#subdirectory=sharesift-core`
-  (the old `sharesift-core` name/location) to a proper `scansecret-core>=0.1,<0.2` PyPI-style
-  version range against the new repo.
+### Fixed
+
+- Ten content rules ran in seconds on hostile input (stacked whitespace quantifiers; gitleaks'
+  double `[\w.-]{0,50}?` lead-in): `cred.connection-string-password` took 5 s on a 20 KB line.
+  Rewritten with atomic groups / the lead-in stripped at load time; worst rule is now ~10 ms and
+  every capture is unchanged (differential fuzz: 44,000 inputs, the only differences are
+  whitespace-padded connection-string values under 3 characters, now dropped).
+- `.git/config` and `.hg/hgrc` are read even though VCS directories are excluded, so remote URLs
+  with embedded credentials are found again. Symlinked dirs/configs are not followed.
+- Archive scanning has a total decompression budget (`EngineOptions.max_archive_bytes`, 256 MB
+  across one top-level archive and its nested members).
+- `file.network-device-config` no longer flags any name starting `f5`/`asa` (`f59.txt`,
+  `asap_notes.txt`); `fin.bank-routing-column` no longer matches 9 digits inside a hex id.
+- `SMBBackend.read` never returns more than `limit` bytes; `LocalBackend` drops `..` components.
+
+### Added
+
+- Test suites: labelled rule table (rule + severity), golden corpus findings, adversarial suite,
+  worker process-pool test, live impacket-SMB2 and net-snmp integration tests.
+- CI (Python 3.9-3.13, 80% coverage gate, live services required) and a benchmark job.
+- `make benchmark` with `bench/METHODOLOGY.md`.
+
+### Changed
+
+- README install URLs point at `imhasin/scansecret-core`.
 
 ## [0.1.0] - initial extraction
 

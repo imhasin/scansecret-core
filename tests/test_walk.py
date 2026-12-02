@@ -49,11 +49,41 @@ def test_gitignore_can_be_disabled(tmp_path):
 
 
 def test_default_excludes_skip_vcs_and_venv_dirs(tmp_path):
-    _touch(str(tmp_path / ".git" / "config"))
+    _touch(str(tmp_path / ".git" / "objects" / "ab" / "cdef"))
+    _touch(str(tmp_path / ".git" / "HEAD"))
     _touch(str(tmp_path / "node_modules" / "pkg" / "index.js"))
     _touch(str(tmp_path / "real.txt"))
     rels = sorted(e.relpath for e in Walker(str(tmp_path)).walk())
     assert rels == ["real.txt"]
+
+
+def test_vcs_remote_config_is_still_read(tmp_path):
+    """A clone URL with credentials lives in .git/config / .hg/hgrc; the rest of the VCS dir stays excluded."""
+    _touch(str(tmp_path / "repo" / ".git" / "config"))
+    _touch(str(tmp_path / "repo" / ".git" / "objects" / "ab" / "cdef"))
+    _touch(str(tmp_path / "hg" / ".hg" / "hgrc"))
+    _touch(str(tmp_path / "hg" / ".hg" / "store" / "data"))
+    rels = sorted(e.relpath for e in Walker(str(tmp_path)).walk())
+    assert rels == ["hg/.hg/hgrc", "repo/.git/config"]
+
+
+def test_vcs_config_symlinks_are_not_followed(tmp_path):
+    secret = tmp_path / "outside.txt"
+    _touch(str(secret))
+    (tmp_path / "a" / ".git").mkdir(parents=True)
+    os.symlink(str(secret), str(tmp_path / "a" / ".git" / "config"))       # symlinked config file
+    (tmp_path / "real_git").mkdir()
+    _touch(str(tmp_path / "real_git" / "config"))
+    (tmp_path / "b").mkdir()
+    os.symlink(str(tmp_path / "real_git"), str(tmp_path / "b" / ".git"))     # symlinked .git dir
+    rels = sorted(e.relpath for e in Walker(str(tmp_path)).walk())
+    assert "a/.git/config" not in rels and "b/.git/config" not in rels
+
+
+def test_user_exclude_still_wins_over_vcs_config(tmp_path):
+    _touch(str(tmp_path / "repo" / ".git" / "config"))
+    rels = [e.relpath for e in Walker(str(tmp_path), exclude=[".git"]).walk()]
+    assert rels == []
 
 
 def test_symlinked_directory_not_followed_by_default(tmp_path):

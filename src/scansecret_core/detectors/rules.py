@@ -177,6 +177,21 @@ def _expand(pattern: str, macros: Dict[str, str]) -> str:
     return pattern
 
 
+# gitleaks' generic "keyword = value" rules open with one or two lazy
+# ``[\w.-]{0,50}?`` runs before the keyword. They only widen the match start
+# (the secret is a capture group), but on long word-character runs they cost
+# up to 2,500 attempts per start position: a 20 KB minified line took
+# seconds per rule. Dropping them keeps every capture identical.
+_GL_LEAD = regex.compile(r"^(\(\?i\))?\[\\w\.-\]\{0,50\}\?(\(\?i:)?(?:\[\\w\.-\]\{0,50\}\?)?")
+
+
+def _strip_gl_lead(pattern: str) -> str:
+    m = _GL_LEAD.match(pattern)
+    if not m or len(pattern) == m.end():
+        return pattern
+    return (m.group(1) or "") + (m.group(2) or "") + pattern[m.end():]
+
+
 def _compile(pattern: str, rid: str, flags=0) -> "regex.Pattern":
     try:
         return regex.compile(pattern, flags | regex.MULTILINE)
@@ -211,7 +226,7 @@ def _build_content(d: dict, macros: Dict[str, str], source: str) -> ContentRule:
         severity=_sev(d.get("severity"), rid),
         category=d.get("category", "secret"),
         confidence=_confidence(d.get("confidence")),
-        regex=_compile(_expand(d["regex"], macros), rid),
+        regex=_compile(_strip_gl_lead(_expand(d["regex"], macros)), rid),
         keywords=[str(k).lower() for k in d.get("keywords", []) or []],
         group=grp,
         entropy=d.get("entropy"),

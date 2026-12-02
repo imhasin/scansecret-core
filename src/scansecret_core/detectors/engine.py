@@ -154,6 +154,9 @@ class EngineOptions:
     context_lines: int = 1
     max_archive_members: int = 400
     max_archive_depth: int = 2
+    # total bytes decompressed out of one top-level archive, nested members
+    # included: 400 members x 20 MB x depth 2 is otherwise unbounded work
+    max_archive_bytes: int = 256 * 1024 * 1024
 
 
 # --------------------------------------------------------------------------
@@ -374,7 +377,7 @@ class Engine:
 
     # ---------------------------------------------------------------- byte stage
 
-    def scan_bytes(self, ctx: FileCtx, data: bytes, d: Optional[PathDecision] = None, depth: int = 0) -> List[Finding]:
+    def scan_bytes(self, ctx: FileCtx, data: bytes, d: Optional[PathDecision] = None, depth: int = 0, _budget: Optional[List[int]] = None) -> List[Finding]:
         """Extract text from ``data`` according to its real format and scan it."""
         ext = ctx.ext
         kind = extract.sniff(data[:4096], ext)
@@ -398,7 +401,7 @@ class Engine:
             segments.append(("document", "pdf-metadata", extract.pdf_metadata_text(data)))
         elif kind == "zip":
             if depth < self.opts.max_archive_depth:
-                findings += self._scan_archive(ctx, data, depth)
+                findings += self._scan_archive(ctx, data, depth, _budget if _budget is not None else [self.opts.max_archive_bytes])
         elif kind == "image":
             segments.append(("document", "exif", extract.image_metadata_text(data)))
             if self.opts.scan_binaries:
@@ -413,7 +416,7 @@ class Engine:
             findings += self.scan_text(ctx, text, source=source, label=label, depth=depth)
         return findings
 
-    def _scan_archive(self, ctx: FileCtx, data: bytes, depth: int) -> List[Finding]:
+    def _scan_archive(self, ctx: FileCtx, data: bytes, depth: int, budget: List[int]) -> List[Finding]:
         out: List[Finding] = []
         try:
             zf = zipfile.ZipFile(io.BytesIO(data))
@@ -441,11 +444,14 @@ class Engine:
                 out.append(f)
             if not md.scan or info.file_size > self._size_limit(mctx.ext):
                 continue
+            if info.file_size > budget[0]:
+                continue  # over the archive decompression budget; smaller members may still fit
+            budget[0] -= info.file_size
             try:
                 body = zf.read(info)
             except Exception:
                 continue
-            for f in self.scan_bytes(mctx, body, md, depth + 1):
+            for f in self.scan_bytes(mctx, body, md, depth + 1, budget):
                 f.source = "archive" if f.source in ("content", "document") else f.source
                 out.append(f)
         return out
