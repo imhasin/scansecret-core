@@ -29,7 +29,7 @@
     "secret_files": 19,
     "tp": 19
    },
-   "seconds": 0.06
+   "seconds": 0.07
   },
   "sharesift-dev": {
    "any": {
@@ -73,7 +73,7 @@
     "secret_files": 84,
     "tp": 70
    },
-   "seconds": 0.19
+   "seconds": 0.14
   },
   "sharesift-holdout": {
    "any": {
@@ -114,7 +114,7 @@
     "secret_files": 41,
     "tp": 30
    },
-   "seconds": 0.06
+   "seconds": 0.05
   }
  },
  "cpu_count": 4,
@@ -122,34 +122,34 @@
  "python": "3.13.18",
  "redos": {
   "input_bytes": 20000,
-  "p95_ms": 1.99,
-  "rules": 308,
+  "p95_ms": 2.18,
+  "rules": 310,
   "slowest": [
    {
-    "ms": 9.94,
-    "rule": "net.cisco-clear-password"
+    "ms": 22.64,
+    "rule": "cmd.chpasswd-pair"
    },
    {
-    "ms": 9.71,
+    "ms": 11.9,
     "rule": "cred.secret-assignment"
    },
    {
-    "ms": 6.45,
+    "ms": 8.0,
     "rule": "ps.password-parameter"
    },
    {
-    "ms": 6.02,
-    "rule": "cmd.code-credential-call"
+    "ms": 6.81,
+    "rule": "net.cisco-clear-password"
    },
    {
-    "ms": 5.4,
-    "rule": "ps.securestring-blob"
+    "ms": 6.79,
+    "rule": "cred.connection-string-password"
    }
   ],
-  "worst_ms": 9.94
+  "worst_ms": 22.64
  },
  "rules": {
-  "content": 308,
+  "content": 310,
   "path": 75
  },
  "throughput": {
@@ -158,8 +158,8 @@
   "files_flagged_medium_plus": 21,
   "files_planted": 10,
   "mb": 15.7,
-  "mb_per_s": 1.16,
-  "seconds_median_of_3": 13.5
+  "mb_per_s": 1.06,
+  "seconds_median_of_3": 14.82
  },
  "version": "0.0.1.dev1+unknown.ge027cf1b2"
 }

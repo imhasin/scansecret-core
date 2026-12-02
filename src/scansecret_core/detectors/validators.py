@@ -170,6 +170,32 @@ def not_repeating(secret: str, match: str) -> Verdict:
     return DROP if mostly_repeating(secret) else OK
 
 
+_FMT_OR_PATH = re.compile(r"%[-+ #0-9.]*[sdixXuflc]|\{\d*\}|[\\/]|^\$|^[A-Z][a-z]+(?:[A-Z][a-z]+)+$|^\d+(?:[.:\-]\d+)+$")
+
+
+@validator("password_shape")
+def password_shape(secret: str, match: str) -> Verdict:
+    """For values with no ``key=`` around them (a token next to a password
+    prompt): keep only strings shaped like a chosen password. Needs letters
+    plus either mixed case and a digit, or a symbol, or (lower-case) letters
+    and digits at 8+ chars. Drops format strings, paths, versions, PascalCase
+    API names and upper-case DLL/algorithm names (AES256, USER32)."""
+    s = secret
+    if _FMT_OR_PATH.search(s):
+        return DROP
+    lower = any(c.islower() for c in s)
+    upper = any(c.isupper() for c in s)
+    digit = any(c.isdigit() for c in s)
+    symbol = any(not c.isalnum() for c in s)
+    if not (lower or upper):
+        return DROP
+    if not lower and not symbol:
+        return DROP  # AES256, USER32, ADVAPI32
+    if (lower and upper and digit) or (symbol and (digit or (lower and upper))) or (lower and digit and len(s) >= 8):
+        return OK
+    return DROP
+
+
 # --------------------------------------------------------------------------
 # Private keys
 # --------------------------------------------------------------------------
