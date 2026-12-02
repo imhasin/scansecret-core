@@ -22,7 +22,7 @@ image = ["Pillow>=10.3.0"]  # older releases have published CVEs in image decode
 # Source-specific walker dependencies - only needed by the tool that uses that source.
 smb = ["impacket>=0.12.0,<0.15"]
 snmp = ["pysnmp>=7.0,<8"]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "pytest-cov>=5.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -32,6 +32,11 @@ scansecret_core = ["data/*.yml", "data/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["integration: needs a live impacket smbserver / net-snmp agent (skips if unavailable)"]
+
+[tool.coverage.run]
+source = ["scansecret_core"]
+omit = ["*/_version.py"]
 
 [tool.setuptools_scm]
 version_file = "src/scansecret_core/_version.py"

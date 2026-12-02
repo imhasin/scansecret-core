@@ -59,13 +59,10 @@ decides how much of a file the format decoder even gets to see.
 Each downstream tool installs only the extras it needs:
 
 ```bash
-pip install "scansecret-core[smb,pdf,image] @ git+https://github.com/imhasin/smb-sharesift.git"      # smb-sharesift
-pip install "scansecret-core[pdf,image] @ git+https://github.com/imhasin/smb-sharesift.git"          # scansecret (filesystem)
-pip install "scansecret-core[snmp] @ git+https://github.com/imhasin/smb-sharesift.git"                # snmp-pentest-tool
+pip install "scansecret-core[smb,pdf,image] @ git+https://github.com/imhasin/scansecret-core.git"   # smb-sharesift
+pip install "scansecret-core[pdf,image] @ git+https://github.com/imhasin/scansecret-core.git"       # scansecret (filesystem)
+pip install "scansecret-core[snmp] @ git+https://github.com/imhasin/scansecret-core.git"            # snmp-pentest-tool
 ```
-
-(Swap the git URL for `imhasin/scansecret-core` once that repo exists and
-this package moves there; see the `[Unreleased]` note in CHANGELOG.md.)
 
 For local development: `pip install -e ".[smb,snmp,pdf,image,dev]"`.
 
@@ -91,6 +88,19 @@ enumeration, progress UI, and `--json`/`--report`-vs-other-formats CLI
 plumbing are tool-level concerns and stay in each downstream tool's own
 `scanner.py`/`cli.py` - this package hands back a stream of `Finding`
 objects and the schema to serialise them, nothing more.
+
+## Tests and benchmark
+
+`make test` runs the full suite: rule self-tests, a labelled rule table that
+asserts rule *and* severity, a golden file of every finding on the synthetic
+corpus, a hostile-input suite (per-rule ReDoS budget, zip bombs, nested and
+lying zips, random bytes in every format), and live tests against an impacket
+SMB2 server and a net-snmp agent (they skip if neither is installed; CI runs
+them on Python 3.9-3.13 with an 80% coverage gate).
+
+`make benchmark` measures per-file P/R/F1/FPR, throughput and the worst
+per-rule time on hostile input. Method, numbers and what is not measured:
+[bench/METHODOLOGY.md](bench/METHODOLOGY.md).
 
 ## Versioning
 

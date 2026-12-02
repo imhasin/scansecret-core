@@ -1,0 +1,165 @@
+{
+ "corpora": {
+  "core-synthetic": {
+   "any": {
+    "clean_files": 8,
+    "f1": 0.974,
+    "false_positives": [
+     "Docs/sample.config.dist"
+    ],
+    "fn": 0,
+    "fp": 1,
+    "fpr": 0.125,
+    "missed": [],
+    "precision": 0.95,
+    "recall": 1.0,
+    "secret_files": 19,
+    "tp": 19
+   },
+   "high_plus": {
+    "clean_files": 8,
+    "f1": 1.0,
+    "false_positives": [],
+    "fn": 0,
+    "fp": 0,
+    "fpr": 0.0,
+    "missed": [],
+    "precision": 1.0,
+    "recall": 1.0,
+    "secret_files": 19,
+    "tp": 19
+   },
+   "seconds": 0.06
+  },
+  "sharesift-dev": {
+   "any": {
+    "clean_files": 149,
+    "f1": 1.0,
+    "false_positives": [],
+    "fn": 0,
+    "fp": 0,
+    "fpr": 0.0,
+    "missed": [],
+    "precision": 1.0,
+    "recall": 1.0,
+    "secret_files": 84,
+    "tp": 84
+   },
+   "high_plus": {
+    "clean_files": 149,
+    "f1": 0.909,
+    "false_positives": [],
+    "fn": 14,
+    "fp": 0,
+    "fpr": 0.0,
+    "missed": [
+     "Apps/ldap/ldap.conf",
+     "Dev/sms/twilio.cfg",
+     "Finance/AP/wire_instructions.docx",
+     "Finance/Q4_board_confidential.docx",
+     "Finance/payments/failed_charges.txt",
+     "Finance/tax/tax_ids.csv",
+     "Finance/treasury/mt103.txt",
+     "Finance/treasury/vendors_iban.csv",
+     "HR/W-2_2023_summary.txt",
+     "HR/direct_deposit_forms.csv",
+     "HR/employees_ssn.csv",
+     "HR/payroll_2024.xlsx",
+     "IT/wifi.xml",
+     "Users/kim/Documents/client.ovpn"
+    ],
+    "precision": 1.0,
+    "recall": 0.833,
+    "secret_files": 84,
+    "tp": 70
+   },
+   "seconds": 0.19
+  },
+  "sharesift-holdout": {
+   "any": {
+    "clean_files": 70,
+    "f1": 1.0,
+    "false_positives": [],
+    "fn": 0,
+    "fp": 0,
+    "fpr": 0.0,
+    "missed": [],
+    "precision": 1.0,
+    "recall": 1.0,
+    "secret_files": 41,
+    "tp": 41
+   },
+   "high_plus": {
+    "clean_files": 70,
+    "f1": 0.845,
+    "false_positives": [],
+    "fn": 11,
+    "fp": 0,
+    "fpr": 0.0,
+    "missed": [
+     "crypto/hot_wallet.env",
+     "finance/ap/remittance.html",
+     "finance/board/MNPI_merger_brief.txt",
+     "finance/customers.json",
+     "finance/hr/comp_review.csv",
+     "finance/tax/vendor_w9_log.csv",
+     "finance/uk_suppliers.txt",
+     "finance/vendors.xml",
+     "hr/benefits_enrol.xml",
+     "ops/redis.conf",
+     "ops/snmpd.conf"
+    ],
+    "precision": 1.0,
+    "recall": 0.732,
+    "secret_files": 41,
+    "tp": 30
+   },
+   "seconds": 0.06
+  }
+ },
+ "cpu_count": 4,
+ "machine": "x86_64",
+ "python": "3.13.18",
+ "redos": {
+  "input_bytes": 20000,
+  "p95_ms": 1.99,
+  "rules": 308,
+  "slowest": [
+   {
+    "ms": 9.94,
+    "rule": "net.cisco-clear-password"
+   },
+   {
+    "ms": 9.71,
+    "rule": "cred.secret-assignment"
+   },
+   {
+    "ms": 6.45,
+    "rule": "ps.password-parameter"
+   },
+   {
+    "ms": 6.02,
+    "rule": "cmd.code-credential-call"
+   },
+   {
+    "ms": 5.4,
+    "rule": "ps.securestring-blob"
+   }
+  ],
+  "worst_ms": 9.94
+ },
+ "rules": {
+  "content": 308,
+  "path": 75
+ },
+ "throughput": {
+  "files": 500,
+  "files_flagged_any": 500,
+  "files_flagged_medium_plus": 21,
+  "files_planted": 10,
+  "mb": 15.7,
+  "mb_per_s": 1.16,
+  "seconds_median_of_3": 13.5
+ },
+ "version": "0.0.1.dev1+unknown.ge027cf1b2"
+}

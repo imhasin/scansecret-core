@@ -384,7 +384,7 @@ content_rules:
     judge: password
     boost: [server=, data source, host=, provider=, driver=, uid=, user id, initial catalog, database=, integrated security=false]
     regex: |-
-      (?i)(?:(?:server|data source|host|provider|driver|dsn|addr(?:ess)?|network address|initial catalog|database|uid|user id|username|user)\s*=\s*[^;\r\n"]{1,120};(?:[^;\r\n]{0,150};)*?\s*(?:password|pwd)\s*=\s*(?P<v1>"[^"\r\n]{3,100}"|'[^'\r\n]{3,100}'|[^;"'\r\n<>]{3,100}?)\s*(?:;|"|'|$|<|\r)|(?:password|pwd)\s*=\s*(?P<v2>"[^"\r\n]{3,100}"|'[^'\r\n]{3,100}'|[^;"'\r\n<>]{3,100}?)\s*;(?:[^;\r\n]{0,150};)*?\s*(?:server|data source|host|provider|driver|dsn|user id|uid|initial catalog|database)\s*=)
+      (?i)(?:(?:server|data source|host|provider|driver|dsn|addr(?:ess)?|network address|initial catalog|database|uid|user id|username|user)\s*=\s*[^;\r\n"]{1,120};(?:[^;\r\n]{0,150};)*?\s*(?:password|pwd)(?>\s*=\s*)(?P<v1>"[^"\r\n]{3,100}"|'[^'\r\n]{3,100}'|[^;"'\r\n<>]{3,100}?)\s*(?:;|"|'|$|<|\r)|(?:password|pwd)(?>\s*=\s*)(?P<v2>"[^"\r\n]{3,100}"|'[^'\r\n]{3,100}'|[^;"'\r\n<>]{3,100}?)\s*;(?:[^;\r\n]{0,150};)*?\s*(?:server|data source|host|provider|driver|dsn|user id|uid|initial catalog|database)\s*=)
     tests:
       ext: .config
       match:
@@ -843,7 +843,7 @@ content_rules:
     boost: [akia, asia, aws_access_key_id, access_key_id, accesskeyid]
     allow_regexes: ['^[A-Za-z]+$', '^[0-9a-f]{40}$']
     regex: |-
-      (?i)(?:aws_?secret_?(?:access_?)?key|secret_?access_?key|secretaccesskey|aws.{0,25}?secret.{0,15}?)["'\]]{0,2}\s*(?:=|:|=>|\s)\s*["']?(?P<val>[A-Za-z0-9/+=]{40})(?![A-Za-z0-9/+=])
+      (?i)(?:aws_?secret_?(?:access_?)?key|secret_?access_?key|secretaccesskey|aws.{0,25}?secret.{0,15}?)["'\]]{0,2}(?>\s*(?:=>|=|:|\s)\s*)["']?(?P<val>[A-Za-z0-9/+=]{40})(?![A-Za-z0-9/+=])
     tests:
       ext: .ini
       match:

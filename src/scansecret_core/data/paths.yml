@@ -387,7 +387,7 @@ path_rules:
     severity: high
     confidence: medium
     category: infra
-    names: ['^(?:running|startup)[\-_]?config', '^(?:cisco|juniper|fortigate|palo[\-_]?alto|asa|router|switch|firewall|sonicwall|meraki|aruba|ubnt|mikrotik|f5|netscaler|checkpoint)[\w\-.]*\.(?:cfg|conf|txt|bak|config|rsc|backup)$', '^(?:sw|rtr|fw|asa|sw\d+|r\d+)-[\w\-.]+\.(?:cfg|conf|txt)$']
+    names: ['^(?:running|startup)[\-_]?config', '^(?:(?:cisco|juniper|fortigate|palo[\-_]?alto|router|switch|firewall|sonicwall|meraki|aruba|ubnt|mikrotik|netscaler|checkpoint)[\w\-.]*|(?:f5|asa)(?:[\-_.][\w\-.]*)?)\.(?:cfg|conf|txt|bak|config|rsc|backup)$', '^(?:sw|rtr|fw|asa|sw\d+|r\d+)-[\w\-.]+\.(?:cfg|conf|txt)$']
     action: flag+scan
     priority: 0
   - id: file.cyberark-thycotic
