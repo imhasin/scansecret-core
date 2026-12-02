@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68", "setuptools-scm>=8"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "scansecret-core"
+dynamic = ["version"]
+description = "Secret/sensitive-data detection engine shared by smb-sharesift (SMB), scansecret (filesystem), and snmp-pentest-tool (SNMP)."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+dependencies = [
+    "PyYAML>=6.0.1,<7",
+    "regex>=2023.0",
+    "cryptography>=48.0.1",  # older releases have published CVEs
+]
+
+[project.optional-dependencies]
+# Byte-level format decoders used by the filesystem/SMB adapters' classify+extract step.
+pdf = ["pypdf>=6.21.4,<8"]  # pypdf < 6.21.4 has many parser DoS CVEs; PDFs from the wild are untrusted
+image = ["Pillow>=10.3.0"]  # older releases have published CVEs in image decoders
+# Source-specific walker dependencies - only needed by the tool that uses that source.
+smb = ["impacket>=0.12.0,<0.15"]
+snmp = ["pysnmp>=7.0,<8"]
+dev = ["pytest>=8.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+scansecret_core = ["data/*.yml", "data/*.txt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.setuptools_scm]
+version_file = "src/scansecret_core/_version.py"
+fallback_version = "0.0.0+unknown"
