@@ -7,6 +7,57 @@ git tags and follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-02
+
+Minor release: new detectors, decoding passes and fixes. No change to the `Engine`/adapter API or
+the finding schema; downstream tools move from `v0.3.0` without code changes.
+
+Driven by replaying 115 credential artifacts from public walkthroughs of OSCP-style lab machines
+(the files, command output and notes solvers actually used to get in) plus 22 held-out
+walkthroughs. Value-level hits went from 67/115 to 113/115 and 16/22 to 21/22; a clean
+`/etc` + CPython stdlib tree went from 4 critical / 18 high / 25 medium findings to 2 / 13 / 20.
+Every regression sample in `tests/test_solver_shapes.py` and the rule self-tests is synthetic.
+
+### Added
+- 26 content rules for shapes the walkthroughs relied on: `reg query` output
+  (`cred.reg-query-password`), Redis `requirepass`/`masterauth`, a password on the line under a
+  "...password"/"pw" label, `[section]`/user/password note blocks, "user X and password Y" prose,
+  "passwords like 'a', 'b'" lists, "logged in with: user:pass", `user:pass` lines in files named
+  like credentials, plain password-list files, LDIF attributes holding a password, a password typed
+  into the user field of a failed-logon log line, generic `-u/-p` and `--user/--password` tool
+  flags (with a note when the value is base64 of text), a random-looking positional argument to a
+  script (process lists, cron), `.pgpass`, `.netrc`, two-line OpenVPN-style `auth.txt`, plaintext
+  `Password` in PowerShell CliXml, a hash compared against a literal in code, `user:hexdigest`
+  dumps, DES-crypt `passwd` entries, phpass hashes, `{"hashAlgorithm"}`-suffixed hashes, a
+  hex-encoded private key, a password-shaped bare SNMP `STRING` value, and an HTML password
+  `<input>` with a prefilled value.
+- Encoded-blob pass: a file (or a file under one line of prose) that is one base64 or hex blob is
+  unwrapped up to 32 layers and rescanned; two or more layers around a short value is reported as
+  `enc.multi-layer-encoded-value`.
+- SNMP `Hex-STRING:` / `BITS:` values are decoded back to text and rescanned.
+- `vnc_decrypt` validator: TightVNC/RealVNC/UltraVNC registry and `.ini` passwords (including the
+  `hex:6b,cf,...` `.reg` form, `Password2`, `PasswordViewOnly`) are decrypted with the fixed VNC
+  DES key and reported as the plaintext.
+
+### Changed
+- Wider existing rules: password prose with an acronym qualifier and "set/changed/reset to"
+  wording, curly quotes, positional `net use \\host\share user pass`, positional
+  `mysqli_connect`/`mssql_connect`/`new mysqli` and `MapNetworkDrive`, Responder-format NetNTLM
+  lines, and a bare `password=` value that contains a single `&`.
+- `net.cisco-clear-password` only fires in files that read like a device config.
+- The password judge keeps values ending in `?` when they carry a digit and no space.
+- Directory pruning no longer skips `AppData\Roaming\Microsoft\Windows\PowerShell` (PSReadLine
+  history) or `AppData\Local\Microsoft\{Credentials,Protect,Vault}`; other AppData caches are
+  still skipped.
+
+### Security
+- A plaintext recovered by a validator ("type 7 decodes to: ...", "VNC DES decrypts to: ...") is
+  now masked in the finding's notes unless `reveal` is on. Before this, Cisco type 7 notes carried
+  the plaintext even in masked reports.
+- The new decoding passes are bounded: 1 MB input, 32 layers, a cheap first-4 KB reject for
+  ordinary files, 200 decoded SNMP lines; hostile-input tests cover nested base64, a 4 MB hex run
+  and 20,000 Hex-STRING lines.
+
 ## [0.3.0] - 2026-12-02
 
 Minor release: one new `EngineOptions` field, no change to existing API or the finding schema.
@@ -119,7 +170,8 @@ schema, so downstream tools can move from `v0.1.0` without code changes.
 - No detection-logic behaviour change versus the `sharesift-core` package this replaces; this
   release is a pure structural move plus the new walker code, not a rules/scoring change.
 
-[Unreleased]: https://github.com/imhasin/scansecret-core/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/imhasin/scansecret-core/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/imhasin/scansecret-core/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/imhasin/scansecret-core/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/imhasin/scansecret-core/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/imhasin/scansecret-core/releases/tag/v0.1.0

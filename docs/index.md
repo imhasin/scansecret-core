@@ -21,7 +21,7 @@ pip install "scansecret-core[snmp] @ git+https://github.com/imhasin/scansecret-c
 For local development: `pip install -e ".[smb,snmp,pdf,image,dev]"`.
 
 Pin a release tag rather than a branch or commit, for example
-`scansecret-core[pdf,image] @ git+https://github.com/imhasin/scansecret-core.git@v0.3.0`.
+`scansecret-core[pdf,image] @ git+https://github.com/imhasin/scansecret-core.git@v0.4.0`.
 
 ## Where to go next
 
