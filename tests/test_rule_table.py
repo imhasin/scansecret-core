@@ -94,3 +94,18 @@ def test_routing_number_column_ignores_digits_inside_hex_ids(eng):
     assert not [f for f in _scan(eng, ".csv", text) if f.rule_id == "fin.bank-routing-column"]
     good = "routing,account,name\n021000021,12345678,Ann\n011000015,87654321,Bob\n026009593,11223344,Cy\n"
     assert [f for f in _scan(eng, ".csv", good) if f.rule_id == "fin.bank-routing-column"]
+
+
+@pytest.mark.parametrize("v", [
+    "CDEFGHIJSTUVWXYZcdefghijstuvwxyz",  # JPEG standard Huffman AC table, carved from every JPEG
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",  # base64 alphabet
+])
+def test_entropy_rule_ignores_alphabet_tables(v):
+    eng = Engine(load_ruleset(enable=["entropy.free-floating"]), EngineOptions(reveal=True, mode="deep"))
+    assert not [f for f in eng.scan_text(FileCtx("h", "s", "d\\x.jpg", 100), f"junk {v} junk") if f.rule_id == "entropy.free-floating"]
+
+
+def test_entropy_rule_still_fires_on_random_token():
+    eng = Engine(load_ruleset(enable=["entropy.free-floating"]), EngineOptions(reveal=True, mode="deep"))
+    v = "x9Fq2LmZ7wRtKp4NvB8cYd3HsJ6aGe1U"
+    assert v in {f.secret for f in eng.scan_text(FileCtx("h", "s", "d\\x.txt", 100), f"blob {v} end")}

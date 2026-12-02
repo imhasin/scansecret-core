@@ -43,6 +43,7 @@ import regex
 from ..adapters import formats as extract
 from .rules import IMPACT, ContentRule, PathRule, RuleSet, severity_for
 from .textutil import (
+    alphabet_run_ratio,
     char_classes,
     is_base64ish,
     is_hex,
@@ -694,6 +695,8 @@ class Engine:
             return None
         if is_uuid(v):
             return None
+        if alphabet_run_ratio(v) >= 0.6:
+            return None  # alphabet / lookup-table runs (base64 tables, JPEG Huffman tables in carved strings)
         if re.match(r"^[a-z]+$", v) or re.match(r"^[a-z]+(?:[_\-.][a-z]+)+$", v):
             return None  # words / snake-case identifiers
         if re.match(r"^(?:[A-Z]{2,6}[0-9]{0,2}|[A-Z][a-z]+[0-9]{0,6})(?:[A-Z][a-z]+[0-9]{0,6}){1,5}$", v):
