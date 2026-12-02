@@ -791,6 +791,11 @@ class Engine:
                     break
             if dup is not None:
                 also.setdefault(id(dup), []).append(c.rule.id)
+                # keep what the losing rule learned (e.g. "JWT ... [expired]",
+                # "type 7 decodes to: ...") instead of silently dropping it
+                for n in c.notes:
+                    if n not in dup.notes and len(dup.notes) < 8:
+                        dup.notes.append(n)
                 continue
             final.append(c)
         # masked-span table for snippets
