@@ -28,6 +28,8 @@ weak identifier-shaped values, low entropy, failed checksums.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import bisect
 import hashlib
 import io
@@ -185,7 +187,9 @@ _PROSE_STOP = re.compile(r"^(?:[A-Za-z]+|[A-Za-z]+\.|[A-Za-z]+,)$")
 _ID_SHAPE = re.compile(r"^(?:[a-z]+(?:[A-Z][a-z0-9]+)+|(?:[A-Z][a-z0-9]+){2,}|[a-z]+(?:_[a-z]+)+|[A-Z]+(?:_[A-Z]+)+)$")
 _FILENAME_SHAPE = re.compile(r"^[\w\-. ]+\.(?:exe|dll|txt|xml|json|cfg|ini|config|pem|key|crt|cer|pfx|ps1|bat|png|jpg|html?|js|css|log|dat|sh|py|zip|csv)$", re.I)
 _EMAIL_SHAPE = re.compile(r"^[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+$")
-_CALLISH = re.compile(r"^[\w.:]+\(.*\)$|^(?:Get|Read|Set|New|Invoke)-\w+|getenv|environ|Environment\.|Request\.|request\.|\bargs\[|params\[|\.get\(|\.Get\(", re.I)
+_CALLISH = re.compile(r"^[\w.:]+\(.*\)[\w.]*$|^(?:Get|Read|Set|New|Invoke)-\w+|getenv|environ|Environment\.|Request\.|request\.|\bargs\[|params\[|\.get\(|\.Get\(", re.I)
+# validator notes that spell out a recovered plaintext ("type 7 decodes to: x")
+_PLAIN_NOTE = re.compile(r"^(.{0,60}?\b(?:decodes|decrypts) to: )(.+)$", re.S)
 _VAR_WHOLE = re.compile(r"^\$[A-Za-z_][\w:.]*$")
 _PKG_VERSION = re.compile(r"^(?:\d+:)?\d+(?:\.\d+)+(?:[-+~][\w.+~]*)?$")
 _KEY_PREFIX = re.compile(r"[\w.\-\[]*$")
@@ -498,7 +502,112 @@ class Engine:
             for dec in extract.decode_embedded(text):
                 extra += self.scan_text(ctx, dec, source="decoded", label="PowerShell -EncodedCommand", depth=depth + 1)
         out = self._finalize(ctx, text, lines, cands, source, label)
+        if depth < 2 and source != "decoded":
+            extra += self._scan_wrapped(ctx, text, depth)
+            if "hex-string:" in lower or "bits:" in lower:
+                dec = self._snmp_hex_lines(text)
+                if dec:
+                    extra += self.scan_text(ctx, dec, source="decoded", label="SNMP hex value", depth=depth + 1)
         return out + extra
+
+    # net-snmp prints an OCTET STRING with any non-printable byte as
+    # "Hex-STRING: 50 40 73 ..." and a BITS value as "BITS: 50 40 ... 1 3 9"
+    # (hex octets, then the set bit numbers). Printers and appliances keep
+    # passwords there, so decode the octets back to text and rescan.
+    _SNMP_HEX_RE = re.compile(r"(?im)^(?P<pre>[^\r\n=]{1,200}=[ \t]*)(?:Hex-STRING|BITS):[ \t]*(?P<hex>(?:[0-9A-F]{2}[ \t]+){3,}[0-9A-F]{2}\b)")
+
+    @classmethod
+    def _snmp_hex_lines(cls, text: str) -> str:
+        out: List[str] = []
+        for m in cls._SNMP_HEX_RE.finditer(text[: cls._WRAP_MAX_IN]):
+            try:
+                raw = bytes.fromhex(re.sub(r"\s", "", m.group("hex")))
+            except ValueError:
+                continue
+            txt = raw.rstrip(b"\x00").decode("latin-1")
+            if len(txt) < 4 or sum(0x20 <= ord(c) < 0x7F for c in txt) / len(txt) < 0.9:
+                continue
+            txt = "".join(c for c in txt if 0x20 <= ord(c) < 0x7F)
+            out.append(f'{m.group("pre")}STRING: "{txt}"')
+            if len(out) >= 200:
+                break
+        return "\n".join(out)
+
+    # A whole file that is one base64 (or hex) blob, possibly wrapped many times
+    # ("encoded at least 13 times" password backups, base64'd SSH keys,
+    # xxd dumps of a PEM key). Bounded: each base64 layer shrinks the text by a
+    # quarter and hex by half, the input is capped, and the layer count is capped.
+    _WRAP_MAX_IN = 1 << 20
+    _WRAP_MAX_LAYERS = 32
+    _B64_BLOB = re.compile(r"^[A-Za-z0-9+/]+={0,2}$")
+    _HEX_BLOB = re.compile(r"^(?:[0-9A-Fa-f]{2})+$")
+
+    @classmethod
+    def _unwrap_once(cls, blob: str) -> Optional[str]:
+        if len(blob) > cls._WRAP_MAX_IN:
+            return None
+        head = re.sub(r"[\s:]", "", blob[:4096])
+        if not (cls._B64_BLOB.match(head) or cls._HEX_BLOB.match(head[: len(head) & ~1])):
+            return None  # cheap reject: ordinary files fail on the first line
+        flat = re.sub(r"[\s:]", "", blob)
+        if len(flat) < 16:
+            return None
+        raw = None
+        if cls._HEX_BLOB.match(flat) and len(flat) >= 32:
+            try:
+                raw = bytes.fromhex(flat)
+            except ValueError:
+                raw = None
+        elif len(flat) % 4 == 0 and cls._B64_BLOB.match(flat):
+            try:
+                raw = base64.b64decode(flat, validate=True)
+            except (binascii.Error, ValueError):
+                raw = None
+        if not raw:
+            return None
+        try:
+            txt = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+        if not txt.strip() or sum(c.isprintable() or c in "\r\n\t" for c in txt) / len(txt) < 0.97:
+            return None
+        return txt
+
+    def _scan_wrapped(self, ctx: FileCtx, text: str, depth: int) -> List[Finding]:
+        body = text.strip()
+        if not body or len(body) > self._WRAP_MAX_IN:
+            return []
+        # tolerate one prose line on top ("This password is secure, it's encoded 13 times..")
+        first, _, rest = body.partition("\n")
+        cur = body if self._unwrap_once(body) is not None else (rest.strip() if " " in first and rest.strip() else "")
+        if not cur:
+            return []
+        layers = 0
+        while layers < self._WRAP_MAX_LAYERS:
+            nxt = self._unwrap_once(cur)
+            if nxt is None:
+                break
+            cur, layers = nxt, layers + 1
+        if layers == 0:
+            return []
+        label = f"{layers}x-encoded blob" if layers > 1 else "encoded blob"
+        found = self.scan_text(ctx, cur, source="decoded", label=label, depth=depth + 1)
+        plain = cur.strip()
+        if layers >= 2 and 3 <= len(plain) <= 200 and "\n" not in plain:
+            found = [f for f in found if f.secret_fp != _sha_prefix(plain)]  # the layering is the stronger signal
+            f = self._make_finding(
+                ctx, "enc.multi-layer-encoded-value", "Value wrapped in repeated base64/hex encoding", "credential", "high", 0.75,
+                "decoded", notes=[f"decoded {layers} layers of encoding"],
+                hint="Nobody base64s a string a dozen times by accident: treat the decoded value as a password and try it everywhere.",
+            )
+            f.line = 1
+            f.snippet = mask(plain, self.opts.reveal)
+            f.secret = mask(plain, self.opts.reveal)
+            f.secret_len = len(plain)
+            f.secret_fp = _sha_prefix(plain)
+            f.id = hashlib.sha1(f"{f.unc}|{f.member}|{f.rule_id}|{f.secret_fp}".encode()).hexdigest()[:10]
+            found.append(f)
+        return found
 
     def _run_rule(self, r: ContentRule, text: str, lower: str, lines: _Lines, ctx: FileCtx, label: str) -> List[_Cand]:
         out: List[_Cand] = []
@@ -675,8 +784,10 @@ class Engine:
                 if len(words) >= 3 and not any(c.isdigit() for c in v) and not any(not c.isalnum() and c != " " for c in v):
                     return None  # an English sentence / UI label
                 delta -= 0.15
-            if v.endswith((":", "?")) or "..." in v:
+            if v.endswith(":") or "..." in v:
                 return None
+            if v.endswith("?") and (" " in v or not any(c.isdigit() for c in v)):
+                return None  # a question, not a password; "Wh3r3_1s_w4ld0?" / "Ready4Redis?" are real ones
             if n >= 8 and classes >= 3:
                 delta += 0.15
             elif n >= 8 and classes == 2 and any(c.isdigit() for c in v):
@@ -867,6 +978,13 @@ class Engine:
                 ctx_lines.append(f"{ln}> {main}")
         return main, ctx_lines
 
+    def _mask_note(self, note: str) -> str:
+        """A recovered plaintext in a note gets the same masking as the secret itself."""
+        if self.opts.reveal:
+            return note
+        m = _PLAIN_NOTE.match(note)
+        return f"{m.group(1)}{mask(m.group(2), False)}" if m else note
+
     def _make_finding(self, ctx: FileCtx, rid: str, name: str, category: str, sev: str, conf: float, source: str,
                       notes=None, hint: str = "", tags=None, score: Optional[int] = None, member: Optional[str] = None) -> Finding:
         conf = max(0.0, min(1.0, conf))
@@ -876,7 +994,7 @@ class Engine:
         f = Finding(
             host=ctx.host, share=ctx.share, path=ctx.path, unc=ctx.unc, rule_id=rid, rule_name=name, category=category,
             severity=sev, score=score, confidence=conf, source=source, size=ctx.size, mtime=ctx.mtime,
-            member=(member if member is not None else (ctx.member or "")), notes=list(notes or []), hint=hint, tags=list(tags or []),
+            member=(member if member is not None else (ctx.member or "")), notes=[self._mask_note(n) for n in (notes or [])], hint=hint, tags=list(tags or []),
         )
         f.id = hashlib.sha1(f"{f.unc}|{f.member}|{rid}".encode()).hexdigest()[:10]
         return f

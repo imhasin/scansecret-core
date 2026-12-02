@@ -197,6 +197,61 @@ def cisco_type7(secret: str, match: str) -> Verdict:
     return Verdict(conf=0.05, note=f"type 7 decodes to: {plain}", secret=plain)
 
 
+# VNC stores passwords DES-encrypted under one fixed, public key (the RFB
+# "d3s" key with each byte's bits reversed). TightVNC/RealVNC/UltraVNC keep the
+# 8 ciphertext bytes as hex in .ini files or as a REG_BINARY in .reg exports.
+_VNC_KEY = bytes.fromhex("e84ad660c4721ae0")
+
+
+def vnc_decrypt(hexbytes: str) -> Optional[str]:
+    h = re.sub(r"[\s,:]", "", hexbytes or "")
+    if len(h) != 16:
+        return None
+    try:
+        ct = bytes.fromhex(h)
+        try:  # cryptography >= 43 moved single/triple DES to "decrepit"
+            from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES
+        except ImportError:  # pragma: no cover - older cryptography
+            from cryptography.hazmat.primitives.ciphers.algorithms import TripleDES  # type: ignore
+        from cryptography.hazmat.primitives.ciphers import Cipher, modes
+
+        dec = Cipher(TripleDES(_VNC_KEY * 3), modes.ECB()).decryptor()  # K1=K2=K3 is plain DES
+        pt = dec.update(ct) + dec.finalize()
+    except Exception:
+        return None
+    pt = pt.rstrip(b"\x00")
+    try:
+        txt = pt.decode("ascii")
+    except UnicodeDecodeError:
+        return None
+    return txt if txt and txt.isprintable() else None
+
+
+@validator("vnc_decrypt")
+def vnc_password(secret: str, match: str) -> Verdict:
+    plain = vnc_decrypt(secret)
+    if plain is None:
+        return DROP
+    return Verdict(conf=0.08, note=f"VNC DES decrypts to: {plain}", secret=plain)
+
+
+@validator("b64_note")
+def b64_note(secret: str, match: str) -> Verdict:
+    """Keep the value as-is, but if it is base64 of short printable text say
+    what it decodes to (passwords handed to tools base64-encoded)."""
+    s = secret.strip()
+    if len(s) < 8 or len(s) > 200 or len(s) % 4 or not re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", s):
+        return OK
+    try:
+        raw = base64.b64decode(s, validate=True)
+        txt = raw.decode("ascii").strip()
+    except (binascii.Error, ValueError, UnicodeDecodeError):
+        return OK
+    if 4 <= len(txt) <= 128 and txt.isprintable():
+        return Verdict(conf=0.03, note=f"base64 decodes to: {txt}")
+    return OK
+
+
 _FMT_OR_PATH = re.compile(r"%[-+ #0-9.]*[sdixXuflc]|\{\d*\}|[\\/]|^\$|^[A-Z][a-z]+(?:[A-Z][a-z]+)+$|^\d+(?:[.:\-]\d+)+$")
 
 

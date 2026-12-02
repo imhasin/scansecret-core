@@ -230,8 +230,11 @@ discard:
     - '[\\/]reference assemblies(?:[\\/]|$)'
     - '[\\/]dotnet[\\/](?:sdk|shared|packs)(?:[\\/]|$)'
     - '[\\/]microsoft[\\/]windows[\\/](?:caches|apps|clipboard|history|inetcache|webcache)(?:[\\/]|$)'
-    - '[\\/]appdata[\\/]local[\\/](?:microsoft|google|mozilla|packages|temp|cache|crashdumps)(?:[\\/]|$)'
-    - '[\\/]appdata[\\/]roaming[\\/](?:microsoft[\\/](?:windows|teams|spelling|templates)|code[\\/](?:cache|cacheddata)|slack[\\/]cache|discord[\\/]cache)(?:[\\/]|$)'
+    # AppData\Local\Microsoft and Roaming\Microsoft\Windows are mostly caches, but they hold
+    # DPAPI Credentials/Protect/Vault blobs and the PSReadLine ConsoleHost_history.txt
+    # (PowerShell history: a top source of typed passwords) - prune around those, not over them
+    - '[\\/]appdata[\\/]local[\\/](?:microsoft[\\/](?!(?:credentials|protect|vault)(?:[\\/]|$))[^\\/]+|google|mozilla|packages|temp|cache|crashdumps)(?:[\\/]|$)'
+    - '[\\/]appdata[\\/]roaming[\\/](?:microsoft[\\/](?:windows[\\/](?!powershell(?:[\\/]|$))[^\\/]+|teams|spelling|templates)|code[\\/](?:cache|cacheddata)|slack[\\/]cache|discord[\\/]cache)(?:[\\/]|$)'
     - '[\\/](?:__pycache__|\.cache|\.npm|\.gradle[\\/]caches|\.m2[\\/]repository)(?:[\\/]|$)'
     - '[\\/]\$recycle\.bin(?:[\\/]|$)'
     - '[\\/]system volume information(?:[\\/]|$)'
