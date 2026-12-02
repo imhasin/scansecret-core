@@ -98,7 +98,7 @@ content_rules:
     judge: password
     boost: [username, user name, login, admin, root, service account, domain, server, vpn, wifi, router, switch, firewall]
     regex: |-
-      (?i)\b(?P<key>pass(?:word|wd|phrase|code)?|pwd|pw|creds?|credentials?)\b(?:\s+(?:is|was|will be|has been|=|:|->|=>)|\s*[:=\-])\s*(?:"|'|`)?(?P<val>[^\s"'`<>]{6,60})
+      (?i)\b(?P<key>pass(?:word|wd|phrase|code)?|pwd|pw|creds?|credentials?)\b(?:\s+(?:is|was|will be|has been|=|:|->|=>)|\s*[:=]|\s+-|-\s)\s*(?:"|'|`)?(?P<val>[^\s"'`<>]{6,60})
     tests:
       ext: .docx
       match:
@@ -109,6 +109,36 @@ content_rules:
         - 'The password is required for all users'
         - 'password must contain at least 8 characters'
         - 'Reset your password is easy'
+
+  - id: cred.value-beside-password-prompt
+    name: "Password-shaped string next to a password prompt"
+    severity: high
+    category: credential
+    confidence: 0.55
+    keywords: [password, passwd, passphrase, passcode, pwd]
+    group: [v1, v2]
+    judge: password
+    validators: [password_shape]
+    boost: [admin, administrator, root, login, logon, service, account, user]
+    regex: |-
+      (?im)^[ \t]*+(?P<v1>[^\s"'`<>=:;,]{6,64})[ \t]*\r?\n[ \t]*+(?:please[ \t]+)?(?:enter|type|input|provide|re-?enter|confirm|specify)[ \t]+(?:[\w\-]+[ \t]+){0,4}?(?:password|passwd|passphrase|pass[ \t]?code|pwd)\b[^\r\n]{0,24}$|^[ \t]*+(?:(?:please[ \t]+)?(?:enter|type|input|provide|re-?enter|confirm|specify)[ \t]+)?(?:[\w\-]+[ \t]+){0,4}?(?:password|passwd|passphrase|pass[ \t]?code|pwd)[ \t]*[:>?][ \t]*\r?\n[ \t]*+(?P<v2>[^\s"'`<>=:;,]{6,64})[ \t]*$
+    hint: "A literal sits right before/after a password prompt, the shape a hard-coded credential takes in a compiled binary's string table (strings -a / -el). Try it against the account the prompt names."
+    tests:
+      ext: .exe
+      match:
+        - "administratorDecember31\nEnter administrator password:"
+        - "Enter password:\nSummer2024!"
+        - "Password:\nWelcome-Back-7"
+        - "Zx9!kLm2pQ\nPlease enter the admin password"
+      nomatch:
+        - "kernel32.dll\nEnter password:"
+        - "GetProcAddress\nEnter administrator password:"
+        - "AES256\nEnter password:"
+        - "%s\\%s\nEnter password:"
+        - "Enter password:\nInvalid password"
+        - "Enter password:\nPassword incorrect, try again"
+        - "SeDebugPrivilege\nEnter password:"
+        - "1.0.0.0\nEnter password:"
 
   - id: cred.short-pw-variable
     name: "Password held in a short variable (pw / pword)"
@@ -251,7 +281,7 @@ content_rules:
     severity: high
     category: credential
     confidence: 0.7
-    keywords: [stdin, "sudo -s", kinit, "docker login", "<<<"]
+    keywords: [stdin, "sudo -s", kinit, "docker login", "<<<", smbpasswd]
     group: [val, val2]
     judge: password
     regex: |-
@@ -264,6 +294,31 @@ content_rules:
       nomatch:
         - 'echo $PASSWORD | docker login --password-stdin'
         - 'docker login --password-stdin < pass.txt'
+
+  - id: cmd.chpasswd-pair
+    name: "user:password pair fed to chpasswd"
+    severity: high
+    category: credential
+    confidence: 0.9
+    keywords: [chpasswd]
+    group: [val, val2]
+    judge: password
+    boost: [root, admin, reset, echo, printf, sudo]
+    regex: |-
+      (?i)(?:\\?["'])?(?P<user>[a-z_][\w.$\-]{0,31}):(?P<val>[^\s:'"`\\|]{3,120})(?:\\n)?(?:\\?["'])?[ \t]*\|[ \t]*(?:sudo[ \t]+(?:-\S+[ \t]+)*)?(?:/usr/sbin/|/usr/bin/|/sbin/)?chpasswd\b|\bchpasswd\b[^\r\n|]{0,40}?<<<?[ \t]*(?:\\?["'])?(?P<user2>[a-z_][\w.$\-]{0,31}):(?P<val2>[^\s:'"`\\|]{3,120})
+    hint: "chpasswd takes user:password on stdin. The account named before the colon has (or had) this password - try it on SSH/SMB/WinRM and check for reuse."
+    tests:
+      ext: .sh
+      match:
+        - "echo 'deploy:Qw7rTy2Ui9OpLk4M' | chpasswd"
+        - 'STRING: -c "echo \"svc_app:Zx9kLm2pQ7wRt\" | chpasswd"'
+        - 'STRING: "svc_app:Zx9kLm2pQ7wRt" | chpasswd'
+        - "printf 'svc_web:Spring2026!\\n' | sudo /usr/sbin/chpasswd"
+        - "chpasswd <<< 'root:Toor-Reset-77'"
+      nomatch:
+        - 'echo "$USER:$PASS" | chpasswd'
+        - "chpasswd < /tmp/users.txt"
+        - 'echo "svc_app" | chpasswd'
 
   - id: tok.telegram-bot
     name: "Telegram bot token"

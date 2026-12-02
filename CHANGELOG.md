@@ -6,6 +6,25 @@ git tags.
 
 ## [Unreleased]
 
+### Added (detectors)
+
+- `cred.value-beside-password-prompt`: a password-shaped token on the line right before or after
+  a password prompt (`administratorDecember31` / `Enter administrator password:` in a binary's
+  string table), ASCII and UTF-16. Gated by the prompt and a new `password_shape` validator
+  (drops DLL/API/algorithm names, format strings, paths, versions). 0 hits across 1,761 real
+  ELF binaries and shared objects; binaries are only string-carved in deep mode.
+- `cmd.chpasswd-pair`: `user:password` fed to `chpasswd` (`echo "u:p" | chpasswd`, escaped quotes
+  inside `sh -c`, bare output lines from NET-SNMP-EXTEND-MIB, `chpasswd <<<`). The account is
+  reported as the paired user. This was missed in snmpbulkwalk output files: the rule that covered
+  `| chpasswd` was gated on the keyword `stdin` and never ran.
+- Rules that capture the account (`user`/`user2` groups) report it as `paired_user`.
+
+### Fixed (detectors)
+
+- `cred.password-in-prose` reported dpkg/rpm package versions as passwords
+  (`passwd-1:4.5-1ubuntu2.3` -> secret `1:4.5-1ubuntu2.3`). A bare `-` only separates key and value
+  with whitespace beside it, and package-version-shaped values are rejected by the password judge.
+
 ### Fixed
 
 - Ten content rules ran in seconds on hostile input (stacked whitespace quantifiers; gitleaks'

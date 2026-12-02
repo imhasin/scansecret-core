@@ -182,6 +182,7 @@ _FILENAME_SHAPE = re.compile(r"^[\w\-. ]+\.(?:exe|dll|txt|xml|json|cfg|ini|confi
 _EMAIL_SHAPE = re.compile(r"^[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+$")
 _CALLISH = re.compile(r"^[\w.:]+\(.*\)$|^(?:Get|Read|Set|New|Invoke)-\w+|getenv|environ|Environment\.|Request\.|request\.|\bargs\[|params\[|\.get\(|\.Get\(", re.I)
 _VAR_WHOLE = re.compile(r"^\$[A-Za-z_][\w:.]*$")
+_PKG_VERSION = re.compile(r"^(?:\d+:)?\d+(?:\.\d+)+(?:[-+~][\w.+~]*)?$")
 _KEY_PREFIX = re.compile(r"[\w.\-\[]*$")
 _SLASHY_ID = re.compile(r"^[A-Za-z][A-Za-z0-9_.\-]*(?:/[A-Za-z][A-Za-z0-9_.\-]*)+$")
 _ASSIGN_FRAGMENT = re.compile(r"[A-Za-z_]\w*\s*=\s*|,\s*[A-Za-z_]\w*\s*[,)=]|\(\s*[A-Za-z_]")
@@ -601,7 +602,15 @@ class Engine:
                 return None  # real tokens carry digits; digit-free values in tests/docs are word salad
         elif al.high_signal_paths.search(relpath):
             conf += 0.04
-        user = self._paired_user(lines, lno, full)
+        user = ""
+        for g in ("user", "user2"):  # a rule that captures the account itself (user:password pairs) wins
+            try:
+                user = m.group(g) or ""
+            except (IndexError, error_type):
+                user = ""
+            if user:
+                break
+        user = user or self._paired_user(lines, lno, full)
         if user and r.category in ("credential", "token", "cloud") and "user" not in notes:
             conf += 0.07
         return _Cand(r, s0, s1, secret, shown, max(0.0, min(1.0, conf)), sev, notes, ent, user)
@@ -632,6 +641,8 @@ class Engine:
             return None
         if re.match(r"^\d+(?:\.\d+){2,}$", v):
             return None  # OID / version / IP address
+        if _PKG_VERSION.match(v):
+            return None  # package version: 1:4.5-1ubuntu2.3, 2.38-1+deb12u1, 1.2.3~rc1
         if _SLASHY_ID.match(v) and not any(c.isdigit() for c in v):
             return None  # kadmin/changepw, service/principal names, relative paths
         if _ASSIGN_FRAGMENT.search(v) and (" " in v or "," in v or "(" in v):

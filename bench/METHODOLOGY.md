@@ -35,7 +35,7 @@ benchmark uses, because tools disagree on what one "finding" is.
   the 11 extra are random-letter keys that happen to contain `psw`/`pwd`
   (`edapsw.uxi=31255`) plus one random 16-digit id that passes Luhn - an
   artefact of the random generator, kept in the number rather than tuned away.
-- ReDoS: worst rule **~10 ms**, p95 ~2 ms on 20 KB hostile runs.
+- ReDoS: worst rule **~10-23 ms** (`cmd.chpasswd-pair` since the detector PR), p95 ~2 ms on 20 KB hostile runs.
 
 ## Before / after this PR
 
