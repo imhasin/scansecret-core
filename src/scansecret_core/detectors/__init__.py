@@ -12,6 +12,7 @@ bytes.
 
 from .engine import Engine, EngineOptions, FileCtx, Finding, PathDecision
 from .rules import RuleSet, load_ruleset
+from .selftest import run_selftests
 
 __all__ = [
     "Engine",
@@ -21,4 +22,5 @@ __all__ = [
     "PathDecision",
     "RuleSet",
     "load_ruleset",
+    "run_selftests",
 ]
