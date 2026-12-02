@@ -160,3 +160,18 @@ def test_huge_line_count_file(eng):
     fs = eng.scan_text(FileCtx("h", "s", "d\\big.env", len(text)), text)
     assert any(f.secret == "Needle-Pa55-2023" for f in fs)
     assert time.perf_counter() - t0 < 30
+
+
+def test_office_member_inflating_to_50mb_is_bounded(eng):
+    """48 KB docx whose docProps/core.xml inflates to 50 MB: extraction is
+    capped (OFFICE_MEMBER_MAX) and so is the text handed to the rules
+    (max_extracted_text), so this costs seconds, not half a minute."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        z.writestr("docProps/core.xml", "<cp:coreProperties>" + "A" * 50_000_000 + "</cp:coreProperties>")
+    data = buf.getvalue()
+    small = Engine(load_ruleset(), EngineOptions(max_extracted_text=1_000_000))
+    t0 = time.perf_counter()
+    small.scan_bytes(FileCtx("h", "s", "d\\bomb.docx", len(data)), data)
+    assert time.perf_counter() - t0 < 10
