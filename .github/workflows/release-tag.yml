@@ -1,15 +1,10 @@
 name: release-tag
 
-# Creates the annotated vX.Y.Z tag for a release.
-# - push to main: when the top released version in CHANGELOG.md ("## [X.Y.Z]") changes,
-#   tag the pushed commit with it.
-# - workflow_dispatch: tag a given commit (used for back-filling older releases).
-# It never moves or deletes an existing tag. No code from the repo is checked out or run.
+# Creates one annotated vX.Y.Z tag on a given commit, only when run by hand
+# (workflow_dispatch). It never moves or deletes an existing tag, and it checks out
+# and runs no repository code: it only calls the GitHub REST API with the job token.
 
 on:
-  push:
-    branches: [main]
-    paths: [CHANGELOG.md]
   workflow_dispatch:
     inputs:
       tag:
@@ -37,31 +32,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          EVENT: ${{ github.event_name }}
           IN_TAG: ${{ inputs.tag }}
           IN_SHA: ${{ inputs.sha }}
-          AFTER: ${{ github.sha }}
-          BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          top_version() {  # top "## [X.Y.Z]" heading of CHANGELOG.md at a commit, or empty
-            gh api "repos/$REPO/contents/CHANGELOG.md?ref=$1" -H "Accept: application/vnd.github.raw" 2>/dev/null \
-              | grep -m1 -oE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true
-          }
-          if [ "$EVENT" = "workflow_dispatch" ]; then
-            TAG="$IN_TAG"; SHA="$IN_SHA"
-          else
-            NEW=$(top_version "$AFTER")
-            OLD=""
-            if [[ "$BEFORE" =~ ^[0-9a-f]{40}$ ]] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
-              OLD=$(top_version "$BEFORE")
-            fi
-            if [ -z "$NEW" ] || [ "$NEW" = "$OLD" ]; then
-              echo "No new released version in CHANGELOG.md (top: '${NEW}'); nothing to tag."
-              exit 0
-            fi
-            TAG="v$NEW"; SHA="$AFTER"
-          fi
+          TAG="$IN_TAG"; SHA="$IN_SHA"
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag must look like vX.Y.Z"; exit 1; }
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be a full 40-character commit SHA"; exit 1; }
           if gh api "repos/$REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
