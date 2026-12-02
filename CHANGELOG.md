@@ -2,11 +2,17 @@
 
 All notable changes to scansecret-core are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project version is derived from
-git tags.
+git tags and
+follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Added (detectors)
+## [0.2.0] - 2026-12-02
+
+Minor release: new detectors and fixes, no change to the `Engine`/adapter API or the finding
+schema, so downstream tools can move from `v0.1.0` without code changes.
+
+### Added
 
 - `cred.value-beside-password-prompt`: a password-shaped token on the line right before or after
   a password prompt (`administratorDecember31` / `Enter administrator password:` in a binary's
@@ -15,43 +21,46 @@ git tags.
   ELF binaries and shared objects; binaries are only string-carved in deep mode.
 - `cmd.chpasswd-pair`: `user:password` fed to `chpasswd` (`echo "u:p" | chpasswd`, escaped quotes
   inside `sh -c`, bare output lines from NET-SNMP-EXTEND-MIB, `chpasswd <<<`). The account is
-  reported as the paired user. This was missed in snmpbulkwalk output files: the rule that covered
-  `| chpasswd` was gated on the keyword `stdin` and never ran.
-- Rules that capture the account (`user`/`user2` groups) report it as `paired_user`.
-
-### Fixed (detectors)
-
-- `cred.password-in-prose` reported dpkg/rpm package versions as passwords
-  (`passwd-1:4.5-1ubuntu2.3` -> secret `1:4.5-1ubuntu2.3`). A bare `-` only separates key and value
-  with whitespace beside it, and package-version-shaped values are rejected by the password judge.
-
-### Fixed
-
-- Ten content rules ran in seconds on hostile input (stacked whitespace quantifiers; gitleaks'
-  double `[\w.-]{0,50}?` lead-in): `cred.connection-string-password` took 5 s on a 20 KB line.
-  Rewritten with atomic groups / the lead-in stripped at load time; worst rule is now ~10 ms and
-  every capture is unchanged (differential fuzz: 44,000 inputs, the only differences are
-  whitespace-padded connection-string values under 3 characters, now dropped).
-- `.git/config` and `.hg/hgrc` are read even though VCS directories are excluded, so remote URLs
-  with embedded credentials are found again. Symlinked dirs/configs are not followed.
-- Archive scanning has a total decompression budget (`EngineOptions.max_archive_bytes`, 256 MB
-  across one top-level archive and its nested members).
-- `file.network-device-config` no longer flags any name starting `f5`/`asa` (`f59.txt`,
-  `asap_notes.txt`); `fin.bank-routing-column` no longer matches 9 digits inside a hex id.
-- `SMBBackend.read` never returns more than `limit` bytes; `LocalBackend` drops `..` components.
-
-### Added
-
+  reported as the paired user.
+- Rules that capture the account (`user`/`user2` groups) report it as `paired_user` in the
+  finding metadata (additive field).
+- `EngineOptions.max_archive_bytes`: a total decompression budget (default 256 MB) across one
+  top-level archive and its nested members.
 - Test suites: labelled rule table (rule + severity), golden corpus findings, adversarial suite,
   worker process-pool test, live impacket-SMB2 and net-snmp integration tests.
-- CI (Python 3.9-3.13, 80% coverage gate, live services required) and a benchmark job.
-- `make benchmark` with `bench/METHODOLOGY.md`.
+- CI (Python 3.9-3.13, 80% coverage gate, live services required) and a benchmark job;
+  `make benchmark` with `bench/METHODOLOGY.md`.
+- Docs site (`docs/`, MkDocs) holding the architecture, API and benchmark detail; `LICENSE` file.
 
 ### Changed
 
+- README trimmed to install, how it works, why it exists and a docs link.
 - README install URLs point at `imhasin/scansecret-core`.
 
-## [0.1.0] - initial extraction
+### Fixed
+
+- `chpasswd` pairs were missed in snmpbulkwalk output files: the rule that covered `| chpasswd`
+  was gated on the keyword `stdin` and never ran.
+- `cred.password-in-prose` reported dpkg/rpm package versions as passwords
+  (`passwd-1:4.5-1ubuntu2.3` -> secret `1:4.5-1ubuntu2.3`).
+- `.git/config` and `.hg/hgrc` are read even though VCS directories are excluded, so remote URLs
+  with embedded credentials are found again. Symlinked dirs/configs are not followed.
+- `file.network-device-config` no longer flags any name starting `f5`/`asa` (`f59.txt`,
+  `asap_notes.txt`); `fin.bank-routing-column` no longer matches 9 digits inside a hex id.
+
+### Security
+
+- ReDoS: ten content rules ran in seconds on hostile input (stacked whitespace quantifiers;
+  gitleaks' double `[\w.-]{0,50}?` lead-in); `cred.connection-string-password` took 5 s on a
+  20 KB line. Rewritten with atomic groups / the lead-in stripped at load time; worst rule is now
+  ~10 ms and every capture is unchanged (differential fuzz: 44,000 inputs, the only differences
+  are whitespace-padded connection-string values under 3 characters, now dropped).
+- Archive bombs: nested archives now share one decompression budget instead of each member
+  getting its own.
+- `SMBBackend.read` never returns more than `limit` bytes; `LocalBackend` drops `..` components
+  (path traversal).
+
+## [0.1.0] - 2026-12-02
 
 ### Added
 
@@ -89,6 +98,10 @@ git tags.
 ### Notes
 
 - `classify_path`/`scan_bytes`/`scan_text` were kept together inside `Engine` rather than split
-  further across the two layers - see the README's Architecture section for why.
+  further across the two layers - see the docs site's Architecture page for why.
 - No detection-logic behaviour change versus the `sharesift-core` package this replaces; this
   release is a pure structural move plus the new walker code, not a rules/scoring change.
+
+[Unreleased]: https://github.com/imhasin/scansecret-core/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/imhasin/scansecret-core/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/imhasin/scansecret-core/releases/tag/v0.1.0
