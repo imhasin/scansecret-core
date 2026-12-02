@@ -43,6 +43,7 @@ import regex
 from ..adapters import formats as extract
 from .rules import IMPACT, ContentRule, PathRule, RuleSet, severity_for
 from .textutil import (
+    alphabet_run_ratio,
     char_classes,
     is_base64ish,
     is_hex,
@@ -157,6 +158,10 @@ class EngineOptions:
     # total bytes decompressed out of one top-level archive, nested members
     # included: 400 members x 20 MB x depth 2 is otherwise unbounded work
     max_archive_bytes: int = 256 * 1024 * 1024
+    # total text handed to the rules from one file's extracted segments
+    # (Office/PDF/carved strings): a 48 KB docx inflating to 50 MB of XML
+    # otherwise costs ~30 s of regex time (4 MB = the plain-text file cap)
+    max_extracted_text: int = 4 * 1024 * 1024
 
 
 # --------------------------------------------------------------------------
@@ -411,9 +416,13 @@ class Engine:
             if self.opts.scan_binaries or self.opts.mode == "deep":
                 if ext in self._binary_exts or self.opts.scan_binaries:
                     segments.append(("content", "strings", extract.printable_strings(data, limit=2_000_000)))
+        left = self.opts.max_extracted_text if kind != "text" else len(data) * 4 + 64
         for source, label, text in segments:
-            if not text:
+            if not text or left <= 0:
                 continue
+            if len(text) > left:
+                text = text[:left]
+            left -= len(text)
             findings += self.scan_text(ctx, text, source=source, label=label, depth=depth)
         return findings
 
@@ -694,6 +703,8 @@ class Engine:
             return None
         if is_uuid(v):
             return None
+        if alphabet_run_ratio(v) >= 0.6:
+            return None  # alphabet / lookup-table runs (base64 tables, JPEG Huffman tables in carved strings)
         if re.match(r"^[a-z]+$", v) or re.match(r"^[a-z]+(?:[_\-.][a-z]+)+$", v):
             return None  # words / snake-case identifiers
         if re.match(r"^(?:[A-Z]{2,6}[0-9]{0,2}|[A-Z][a-z]+[0-9]{0,6})(?:[A-Z][a-z]+[0-9]{0,6}){1,5}$", v):

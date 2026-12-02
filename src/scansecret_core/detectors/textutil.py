@@ -62,6 +62,15 @@ def is_sequential(s: str) -> bool:
     return diffs <= {1} or diffs <= {-1}
 
 
+def alphabet_run_ratio(s: str) -> float:
+    """Share of adjacent character pairs that step +1 in code point. Random
+    tokens sit near 1/60; lookup tables carved from binaries ("ABC...XYZabc...",
+    JPEG's "CDEFGHIJSTUVWXYZcdefghij...") sit near 0.8-1.0."""
+    if len(s) < 2:
+        return 0.0
+    return sum(1 for a, b in zip(s, s[1:]) if ord(b) - ord(a) == 1) / (len(s) - 1)
+
+
 def mask(secret: str, reveal: bool = False) -> str:
     """Partially hide a secret for reports: 'Su***********!! (len 14)'."""
     if reveal:
