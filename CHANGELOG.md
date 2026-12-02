@@ -2,10 +2,27 @@
 
 All notable changes to scansecret-core are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project version is derived from
-git tags and
-follows [Semantic Versioning](https://semver.org/).
+git tags and follows
+[Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.3.0] - 2026-12-02
+
+Minor release: one new `EngineOptions` field, no change to existing API or the finding schema.
+
+### Added
+- `EngineOptions.max_extracted_text` (default 4 MB): the total extracted Office/PDF/carved-strings
+  text handed to the rules from one file, the same as the plain-text file cap.
+
+### Fixed
+- The token judge drops alphabet / lookup-table runs (values whose adjacent characters step +1 in
+  60%+ of pairs). With binary carving on, the standard JPEG Huffman table string was flagged by
+  the free-floating entropy rule in every image.
+
+### Security
+- Resource exhaustion: a 48 KB docx whose `docProps/core.xml` inflates to 50 MB sent all of it to
+  the rules (34 s, past the CLI's per-file timeout); the new extracted-text cap brings it to ~3 s.
 
 ## [0.2.0] - 2026-12-02
 
@@ -102,6 +119,7 @@ schema, so downstream tools can move from `v0.1.0` without code changes.
 - No detection-logic behaviour change versus the `sharesift-core` package this replaces; this
   release is a pure structural move plus the new walker code, not a rules/scoring change.
 
-[Unreleased]: https://github.com/imhasin/scansecret-core/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/imhasin/scansecret-core/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/imhasin/scansecret-core/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/imhasin/scansecret-core/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/imhasin/scansecret-core/releases/tag/v0.1.0
