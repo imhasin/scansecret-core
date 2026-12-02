@@ -9,7 +9,7 @@ The secret and sensitive-data detection engine shared by smb-sharesift (SMB shar
 It is a library that the tools pull in, so you normally get it through one of them (`pipx install git+https://github.com/imhasin/smb-sharesift.git` and so on). To work on it directly, or inject it into a pipx-installed tool:
 
 ```bash
-pipx inject sharesift "scansecret-core[smb,pdf,image] @ git+https://github.com/imhasin/scansecret-core.git@v0.2.0"
+pipx inject sharesift "scansecret-core[smb,pdf,image] @ git+https://github.com/imhasin/scansecret-core.git@v0.3.0"
 pip install -e ".[smb,snmp,pdf,image,dev]"     # from a checkout, for development
 ```
 
