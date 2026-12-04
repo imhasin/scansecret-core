@@ -69,6 +69,7 @@ class ContentRule:
     exts: Optional[Set[str]] = None  # only apply to these extensions
     not_exts: Set[str] = field(default_factory=set)
     path_re: Optional["regex.Pattern"] = None
+    not_label_re: Optional["regex.Pattern"] = None  # skip extracted segments whose label matches (e.g. docProps)
     boost: List[str] = field(default_factory=list)  # words nearby that raise confidence
     require: List[str] = field(default_factory=list)  # a hit only counts if one of these is nearby or in the file head
     max_matches: int = 20
@@ -114,6 +115,7 @@ class Allowlist:
     ignore_line_tags: List[str] = field(default_factory=list)
     low_signal_paths: Optional["regex.Pattern"] = None
     high_signal_paths: Optional["regex.Pattern"] = None
+    doc_folder_paths: Optional["regex.Pattern"] = None  # low-signal only for files that are not documents
     doc_like_exts: Set[str] = field(default_factory=set)
 
 
@@ -238,6 +240,7 @@ def _build_content(d: dict, macros: Dict[str, str], source: str) -> ContentRule:
         exts={e.lower() for e in d["exts"]} if d.get("exts") else None,
         not_exts={e.lower() for e in d.get("not_exts", []) or []},
         path_re=_compile(d["path"], rid, regex.IGNORECASE) if d.get("path") else None,
+        not_label_re=_compile(d["not_label"], rid) if d.get("not_label") else None,
         boost=[str(b).lower() for b in d.get("boost", []) or []],
         require=[str(b).lower() for b in d.get("require", []) or []],
         max_matches=int(d.get("max_matches", 20)),
@@ -370,6 +373,7 @@ def load_ruleset(
         ignore_line_tags=[t.lower() for t in allow.get("ignore_line_tags", [])],
         low_signal_paths=_compile("|".join(allow.get("low_signal_paths", [])) or r"(?!x)x", "low_signal", regex.IGNORECASE),
         high_signal_paths=_compile("|".join(allow.get("high_signal_paths", [])) or r"(?!x)x", "high_signal", regex.IGNORECASE),
+        doc_folder_paths=_compile("|".join(allow.get("doc_folder_paths", [])) or r"(?!x)x", "doc_folder", regex.IGNORECASE),
         doc_like_exts={e.lower() for e in allow.get("doc_like_exts", [])},
     )
     dis = Discard(
