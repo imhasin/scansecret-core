@@ -419,8 +419,12 @@ class Engine:
         elif kind == "office":
             for label, text in extract.office_segments(data):
                 segments.append(("document", label, text))
+            for label, text in extract.office_vba_segments(data):  # macro source (vbaProject.bin)
+                segments.append(("document", label, text))
         elif kind == "ole":
             segments.append(("document", "strings", extract.printable_strings(data)))
+            for label, text in extract.ole_vba_segments(data):  # macro source in legacy .xls/.doc/.ppt
+                segments.append(("document", label, text))
         elif kind == "pdf":
             segments.append(("document", "pdf", extract.pdf_text(data)))
             segments.append(("document", "pdf-metadata", extract.pdf_metadata_text(data)))

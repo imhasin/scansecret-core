@@ -3,8 +3,9 @@
 The goal is to hand the rule engine *text that a human would read* from every
 format that commonly holds credentials on file shares: plain text in any of
 three encodings, Office documents (docx/xlsx/pptx/odt), legacy Office files,
-PDFs, zip archives and CSV/XLSX tables. Everything is stdlib except the two
-optional upgrades (``pypdf``, ``cryptography`` for PKCS#12 checks).
+VBA project macros (vbaProject.bin, MS-OVBA-decompressed), PDFs, zip archives
+and CSV/XLSX tables. Everything is stdlib except the two optional upgrades
+(``pypdf``, ``cryptography`` for PKCS#12 checks).
 """
 
 from __future__ import annotations
@@ -245,6 +246,317 @@ def _col_index(letters: str) -> int:
     for ch in letters:
         n = n * 26 + ord(ch) - 64
     return n - 1
+
+
+# ---------------------------------------------------------------- VBA macros
+#
+# Credentials hide in VBA project macros (a DB connection string in an .xlsm's
+# ThisWorkbook module, a hard-coded password in a .docm AutoOpen) that neither
+# the OOXML XML parts nor a plain strings-carve reach: the source lives in
+# ``vbaProject.bin``, an OLE2/CFB compound file whose module streams are
+# MS-OVBA-compressed. Both reads below are fully bounded so a hostile document
+# can't exhaust memory or loop forever, and nothing is ever executed.
+_VBA_SIG = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+VBA_MAX_BIN = 32 * 1024 * 1024          # cap on one vbaProject.bin we'll read
+VBA_MAX_STREAM = 8 * 1024 * 1024        # cap on any single CFB stream
+VBA_MAX_SECTORS = 1_000_000            # cap on FAT/mini chain length (anti-loop)
+VBA_MAX_DIR_ENTRIES = 10_000
+VBA_MAX_MODULES = 512
+VBA_MAX_SOURCE_TOTAL = 16 * 1024 * 1024  # cap on all decompressed macro text
+VBA_MAX_DECOMPRESS = 8 * 1024 * 1024     # cap on one CompressedContainer's output
+
+
+def _ovba_decompress(data: bytes, start: int = 0) -> bytes:
+    """MS-OVBA 2.4.1 CompressedContainer -> decompressed bytes.
+
+    Bounded and total-failure-safe: a malformed token or a CopyToken offset
+    that points before the current chunk stops decompression and returns what
+    was recovered so far rather than raising or looping.
+    """
+    n = len(data)
+    if start >= n or data[start] != 0x01:  # SignatureByte
+        return b""
+    out = bytearray()
+    pos = start + 1
+    while pos + 2 <= n and len(out) < VBA_MAX_DECOMPRESS:
+        header = data[pos] | (data[pos + 1] << 8)
+        pos += 2
+        size = (header & 0x0FFF) + 3           # chunk size incl. the 2-byte header
+        compressed = (header & 0x8000) != 0
+        chunk_end = pos + (size - 2)
+        if (header >> 12) & 0x7 != 0b011:      # bad signature -> give up cleanly
+            break
+        if not compressed:                     # raw 4096-byte DecompressedChunk
+            out += data[pos:pos + 4096]
+            pos += 4096
+            continue
+        chunk_start = len(out)                 # CopyToken offsets are chunk-relative
+        while pos < chunk_end and pos < n and len(out) < VBA_MAX_DECOMPRESS:
+            flag = data[pos]
+            pos += 1
+            for bit in range(8):
+                if pos >= chunk_end or pos >= n:
+                    break
+                if not (flag >> bit) & 1:       # LiteralToken: one byte verbatim
+                    out.append(data[pos])
+                    pos += 1
+                    continue
+                if pos + 2 > n:                 # CopyToken: 2 bytes
+                    pos = chunk_end
+                    break
+                token = data[pos] | (data[pos + 1] << 8)
+                pos += 2
+                diff = len(out) - chunk_start
+                bitcount = max((diff - 1).bit_length(), 4) if diff > 1 else 4
+                length_mask = 0xFFFF >> bitcount
+                length = (token & length_mask) + 3
+                offset = (token >> (16 - bitcount)) + 1
+                src = len(out) - offset
+                if src < chunk_start or src < 0:  # points before this chunk -> malformed
+                    pos = chunk_end
+                    break
+                for _ in range(length):          # byte-by-byte so overlap copies work
+                    if len(out) >= VBA_MAX_DECOMPRESS:
+                        break
+                    out.append(out[src])
+                    src += 1
+        pos = chunk_end
+    return bytes(out)
+
+
+class _Cfb:
+    """Minimal read-only OLE2 / Compound File Binary reader (stdlib only)."""
+
+    def __init__(self, data: bytes):
+        if len(data) < 512 or data[:8] != _VBA_SIG:
+            raise ValueError("not a CFB")
+        self._d = data
+        self._sec = 1 << int.from_bytes(data[30:32], "little")
+        self._mini = 1 << int.from_bytes(data[32:34], "little")
+        if self._sec not in (512, 4096) or self._mini != 64:
+            raise ValueError("unsupported CFB sector size")
+        self._cutoff = int.from_bytes(data[56:60], "little")
+        num_fat = int.from_bytes(data[44:48], "little")
+        first_dir = int.from_bytes(data[48:52], "little")
+        first_minifat = int.from_bytes(data[60:64], "little")
+        num_minifat = int.from_bytes(data[64:68], "little")
+        first_difat = int.from_bytes(data[68:72], "little")
+        num_difat = int.from_bytes(data[72:76], "little")
+        self._nsec = max((len(data) - 512) // self._sec, 0)
+        # DIFAT: 109 inline entries + optional chain of DIFAT sectors. The chain
+        # is walked with a visited-set and bounded by the real sector count so a
+        # cyclic or out-of-range chain in a hostile file can't grow difat without
+        # bound (memory exhaustion) or loop forever.
+        difat = [int.from_bytes(data[76 + i * 4:80 + i * 4], "little") for i in range(109)]
+        sec, seen, visited = first_difat, 0, set()
+        per = self._sec // 4 - 1
+        while sec not in (0xFFFFFFFE, 0xFFFFFFFF) and num_difat and seen <= self._nsec:
+            if sec < 0 or sec >= self._nsec or sec in visited:
+                break
+            visited.add(sec)
+            raw = self._sector(sec)
+            difat += [int.from_bytes(raw[i * 4:i * 4 + 4], "little") for i in range(per)]
+            sec = int.from_bytes(raw[per * 4:per * 4 + 4], "little")
+            seen += 1
+        # FAT
+        self._fat: List[int] = []
+        for fs in difat[:num_fat + 1024]:
+            if fs in (0xFFFFFFFE, 0xFFFFFFFF):
+                continue
+            raw = self._sector(fs)
+            self._fat += [int.from_bytes(raw[i:i + 4], "little") for i in range(0, len(raw), 4)]
+        self._minifat = self._read_minifat(first_minifat, num_minifat)
+        self._entries = self._read_dir(first_dir)
+        root = next((e for e in self._entries if e[1] == 5), None)  # type 5 = root
+        self._mini_stream = self._read_chain(root[3], root[4]) if root else b""
+
+    def _sector(self, idx: int) -> bytes:
+        off = 512 + idx * self._sec
+        return self._d[off:off + self._sec]
+
+    def _chain(self, start: int) -> List[int]:
+        out, sec, visited = [], start, set()
+        while sec not in (0xFFFFFFFE, 0xFFFFFFFF):
+            if sec < 0 or sec >= len(self._fat) or sec >= self._nsec or sec in visited:
+                break  # visited-set stops a cyclic FAT chain; nsec stops out-of-range
+            visited.add(sec)
+            out.append(sec)
+            sec = self._fat[sec]
+        return out
+
+    def _read_chain(self, start: int, size: int) -> bytes:
+        size = min(size, VBA_MAX_STREAM)
+        buf = bytearray()
+        for sec in self._chain(start):
+            buf += self._sector(sec)
+            if len(buf) >= size:
+                break
+        return bytes(buf[:size])
+
+    def _read_minifat(self, first: int, num: int) -> List[int]:
+        if not num:
+            return []
+        raw = bytearray()
+        sec, visited = first, set()
+        while sec not in (0xFFFFFFFE, 0xFFFFFFFF) and len(visited) < num + 8:
+            if sec < 0 or sec >= len(self._fat) or sec >= self._nsec or sec in visited:
+                break
+            visited.add(sec)
+            raw += self._sector(sec)
+            sec = self._fat[sec]
+        return [int.from_bytes(raw[i:i + 4], "little") for i in range(0, len(raw), 4)]
+
+    def _read_mini(self, start: int, size: int) -> bytes:
+        size = min(size, VBA_MAX_STREAM)
+        buf = bytearray()
+        sec, visited = start, set()
+        while sec not in (0xFFFFFFFE, 0xFFFFFFFF) and len(buf) < size:
+            if sec < 0 or sec >= len(self._minifat) or sec in visited:
+                break  # visited-set stops a cyclic miniFAT chain
+            visited.add(sec)
+            off = sec * self._mini
+            buf += self._mini_stream[off:off + self._mini]
+            sec = self._minifat[sec]
+        return bytes(buf[:size])
+
+    def _read_dir(self, first: int) -> list:
+        raw = bytearray()
+        for sec in self._chain(first):
+            raw += self._sector(sec)
+            if len(raw) >= VBA_MAX_DIR_ENTRIES * 128:
+                break
+        entries = []
+        for i in range(0, min(len(raw), VBA_MAX_DIR_ENTRIES * 128), 128):
+            e = raw[i:i + 128]
+            if len(e) < 128:
+                break
+            etype = e[66]
+            if etype not in (1, 2, 5):  # storage / stream / root
+                entries.append(("", 0, 0, 0, 0))
+                continue
+            nlen = int.from_bytes(e[64:66], "little")
+            nlen = max(0, min(nlen, 64) - 2)
+            name = e[:nlen].decode("utf-16-le", "replace")
+            start = int.from_bytes(e[116:120], "little")
+            size = int.from_bytes(e[120:128], "little")
+            if self._sec == 512:
+                size &= 0xFFFFFFFF
+            entries.append((name, etype, int.from_bytes(e[68:72], "little"), start, size))
+        return entries
+
+    def read_stream(self, start: int, size: int) -> bytes:
+        if size < self._cutoff:
+            return self._read_mini(start, size)
+        return self._read_chain(start, size)
+
+    def streams(self):
+        """Yield (name, bytes) for every stream."""
+        for name, etype, _child, start, size in self._entries:
+            if etype == 2 and name:
+                yield name, self.read_stream(start, size)
+
+
+def _parse_vba_dir(dir_bytes: bytes) -> List[Tuple[str, int]]:
+    """From a decompressed VBA 'dir' stream, return [(module_stream, text_offset)]."""
+    mods: List[Tuple[str, int]] = []
+    pos, n, cur = 0, len(dir_bytes), None
+    count = 0
+    while pos + 6 <= n and count < VBA_MAX_MODULES * 8:
+        rid = int.from_bytes(dir_bytes[pos:pos + 2], "little")
+        if rid == 0x0009:          # PROJECTVERSION: Reserved(4)+Major(4)+Minor(2), no Size field
+            pos += 2 + 4 + 4 + 2
+            count += 1
+            continue
+        size = int.from_bytes(dir_bytes[pos + 2:pos + 6], "little")
+        body_at = pos + 6
+        if size > n - body_at:     # malformed length -> stop cleanly
+            break
+        body = dir_bytes[body_at:body_at + size]
+        if rid == 0x001A:          # MODULESTREAMNAME (MBCS)
+            cur = body.decode("latin-1", "replace")
+        elif rid == 0x0031 and len(body) >= 4:  # MODULEOFFSET
+            off = int.from_bytes(body[:4], "little")
+            if cur is not None:
+                mods.append((cur, off))
+                cur = None
+                if len(mods) >= VBA_MAX_MODULES:
+                    break
+        pos = body_at + size
+        count += 1
+    return mods
+
+
+def _vba_from_ole_bytes(ole: bytes) -> List[Tuple[str, str]]:
+    """(module_label, source_text) for every VBA module in an OLE2 blob."""
+    try:
+        cfb = _Cfb(ole)
+    except Exception:
+        return []
+    streams = {}
+    dir_bytes = b""
+    for name, raw in cfb.streams():
+        low = name.lower()
+        streams[low] = raw
+        if low == "dir":
+            dir_bytes = _ovba_decompress(raw)
+    if not streams:
+        return []
+    out: List[Tuple[str, str]] = []
+    total = [0]
+
+    def _emit(label: str, src: bytes):
+        if not src or total[0] >= VBA_MAX_SOURCE_TOTAL:
+            return
+        text = src.decode("latin-1", "replace")
+        total[0] += len(text)
+        out.append((f"vba:{label}", text))
+
+    emitted = set()
+    for stream_name, text_off in _parse_vba_dir(dir_bytes):
+        raw = streams.get(stream_name.lower())
+        if raw is None or text_off >= len(raw):
+            continue
+        _emit(stream_name, _ovba_decompress(raw, text_off))
+        emitted.add(stream_name.lower())
+    if not out:  # dir parse found nothing usable: scan module-ish streams directly
+        skip = {"dir", "_vba_project", "project", "projectwm", "projectlk"}
+        for low, raw in streams.items():
+            if low in skip or low in emitted or total[0] >= VBA_MAX_SOURCE_TOTAL:
+                continue
+            idx = raw.find(b"\x01")  # a CompressedContainer begins with 0x01
+            while 0 <= idx < min(len(raw), 65536):
+                dec = _ovba_decompress(raw, idx)
+                if b"Attribute VB_" in dec or b"\nSub " in dec or b"\nFunction " in dec:
+                    _emit(low, dec)
+                    break
+                idx = raw.find(b"\x01", idx + 1)
+    return out
+
+
+def office_vba_segments(data: bytes) -> List[Tuple[str, str]]:
+    """VBA macro source from an OOXML (.xlsm/.docm/.pptm) container's vbaProject.bin."""
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        return []
+    segs: List[Tuple[str, str]] = []
+    for info in zf.infolist():
+        if not info.filename.lower().endswith("vbaproject.bin"):
+            continue
+        if info.file_size > VBA_MAX_BIN:
+            continue
+        try:
+            with zf.open(info) as fh:
+                blob = fh.read(VBA_MAX_BIN)
+        except Exception:
+            continue
+        segs += _vba_from_ole_bytes(blob)
+    return segs
+
+
+def ole_vba_segments(data: bytes) -> List[Tuple[str, str]]:
+    """VBA macro source from a legacy OLE Office file (.xls/.doc/.ppt)."""
+    return _vba_from_ole_bytes(data[:VBA_MAX_BIN])
 
 
 def pdf_text(data: bytes) -> str:

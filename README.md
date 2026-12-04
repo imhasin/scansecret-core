@@ -17,7 +17,7 @@ Extras: `smb` (impacket), `snmp` (pysnmp), `pdf` (pypdf), `image` (Pillow), `dev
 
 ## How it works
 
-Two layers. **Adapters** turn a real source into `(FileCtx, bytes)` pairs: a local directory walker, an SMB share walker with reparse-point and junction-cycle protection, and an SNMP GETNEXT/GETBULK subtree walker, plus format decoders for PDF, Office, images (EXIF/XMP), legacy OLE, zip archives and binary strings-carving, all under size and decompression caps. **Detectors** know nothing about where the bytes came from: path rules decide what is worth reading and how much, content rules (YAML, each carrying its own self-tests) find candidates, validators and entropy/context scoring judge them, and the result is a de-duplicated stream of `Finding` objects in the shared cross-tool schema with masked secrets.
+Two layers. **Adapters** turn a real source into `(FileCtx, bytes)` pairs: a local directory walker, an SMB share walker with reparse-point and junction-cycle protection, and an SNMP GETNEXT/GETBULK subtree walker, plus format decoders for PDF, Office, VBA project macros (vbaProject.bin), images (EXIF/XMP), legacy OLE, zip archives and binary strings-carving, all under size and decompression caps. **Detectors** know nothing about where the bytes came from: path rules decide what is worth reading and how much, content rules (YAML, each carrying its own self-tests) find candidates, validators and entropy/context scoring judge them, and the result is a de-duplicated stream of `Finding` objects in the shared cross-tool schema with masked secrets.
 
 ## Why it exists
 
