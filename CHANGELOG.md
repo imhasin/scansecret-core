@@ -7,6 +7,18 @@ git tags and follows
 
 ## [Unreleased]
 
+### Added
+- VBA macro extraction. Office files with a VBA project (`.xlsm`/`.docm`/`.pptm`
+  and legacy `.xls`/`.doc`/`.ppt`) now have their macro **source** decompressed
+  from `vbaProject.bin` and scanned, so a credential hidden in a module (a DB
+  connection string in `ThisWorkbook`, a hard-coded password in `AutoOpen`) is
+  flagged like any other finding, tagged `found in vba:<module>`. Previously only
+  the document's XML parts / strings were read, missing macro-borne secrets
+  entirely. Implemented as a self-contained, bounded stdlib OLE2 (CFB) reader and
+  MS-OVBA decompressor — no new dependency — with chain walks guarded against
+  cyclic/out-of-range sector references on hostile input. Reaches smb-sharesift,
+  scansecret, snmp-pentest-tool and mail-enum through the shared engine.
+
 ## [0.4.0] - 2026-12-02
 
 Minor release: new detectors, decoding passes and fixes. No change to the `Engine`/adapter API or
