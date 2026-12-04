@@ -7,6 +7,8 @@ git tags and follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
 ### Added
 - VBA macro extraction. Office files with a VBA project (`.xlsm`/`.docm`/`.pptm`
   and legacy `.xls`/`.doc`/`.ppt`) now have their macro **source** decompressed
@@ -210,7 +212,8 @@ schema, so downstream tools can move from `v0.1.0` without code changes.
 - No detection-logic behaviour change versus the `sharesift-core` package this replaces; this
   release is a pure structural move plus the new walker code, not a rules/scoring change.
 
-[Unreleased]: https://github.com/imhasin/scansecret-core/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/imhasin/scansecret-core/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/imhasin/scansecret-core/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/imhasin/scansecret-core/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/imhasin/scansecret-core/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/imhasin/scansecret-core/compare/v0.2.0...v0.3.0
