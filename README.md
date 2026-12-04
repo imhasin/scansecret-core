@@ -15,6 +15,26 @@ pip install -e ".[smb,snmp,pdf,image,dev]"     # from a checkout, for developmen
 
 Extras: `smb` (impacket), `snmp` (pysnmp), `pdf` (pypdf), `image` (Pillow), `dev` (tests).
 
+## Usage
+
+It has no CLI of its own - a downstream tool picks an adapter for its source, builds an `Engine` from the rule table, and feeds each `(FileCtx, bytes)` pair through it:
+
+```python
+from scansecret_core import pipeline
+from scansecret_core.adapters.filesystem import FilesystemAdapter
+from scansecret_core.detectors import Engine, EngineOptions, load_ruleset
+
+engine = Engine(load_ruleset(), EngineOptions(reveal=False))
+adapter = FilesystemAdapter("/path/to/scan")
+for ctx, data, head, full_ok in adapter.walk_and_read(engine):
+    for finding in pipeline.scan_item(engine, ctx, data, head, full_ok):
+        print(finding.severity, finding.rule_id, finding.secret)
+```
+
+The SMB (`adapters.smb.SMBAdapter`) and SNMP (`adapters.snmp.iter_origin_bytes`) adapters yield the same shape. `load_ruleset(extra=["myrules.yml"], disable=["id.pattern.*"])` overlays or disables rules without touching the built-ins; `schema.build_finding`/`schema.schema_doc` turn a tool's findings into the shared cross-tool JSON schema. There are no environment variables of this package's own - `EngineOptions` (size/archive caps, `scan_binaries`, `pii`) is how a downstream tool's own `--max-size`/`--deep`/`--no-pii`-style flags get passed through.
+
+Full API reference (every `Engine`/adapter parameter, the `Finding` schema, rule-file format, caps and defaults): [the docs site](https://imhasin.github.io/scansecret-core/usage/).
+
 ## How it works
 
 Two layers. **Adapters** turn a real source into `(FileCtx, bytes)` pairs: a local directory walker, an SMB share walker with reparse-point and junction-cycle protection, and an SNMP GETNEXT/GETBULK subtree walker, plus format decoders for PDF, Office, images (EXIF/XMP), legacy OLE, zip archives and binary strings-carving, all under size and decompression caps. **Detectors** know nothing about where the bytes came from: path rules decide what is worth reading and how much, content rules (YAML, each carrying its own self-tests) find candidates, validators and entropy/context scoring judge them, and the result is a de-duplicated stream of `Finding` objects in the shared cross-tool schema with masked secrets.
