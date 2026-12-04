@@ -246,6 +246,11 @@ Beyond `EngineOptions`, two more layers of caps apply, both hard-coded (not curr
 | Office/ODF zip total inflated | 256 MiB | `adapters.formats.OFFICE_TOTAL_MAX` |
 | PDF decompressed stream | 16 MiB | `adapters.formats.PDF_STREAM_MAX` |
 | PDF total decompressed | 128 MiB | `adapters.formats.PDF_TOTAL_MAX` |
+| VBA `vbaProject.bin` read | 32 MiB | `adapters.formats.VBA_MAX_BIN` |
+| VBA single CFB stream | 8 MiB | `adapters.formats.VBA_MAX_STREAM` |
+| VBA FAT/mini-FAT chain length | 1,000,000 sectors (anti-loop) | `adapters.formats.VBA_MAX_SECTORS` |
+| VBA directory entries / modules | 10,000 / 512 | `adapters.formats.VBA_MAX_DIR_ENTRIES` / `VBA_MAX_MODULES` |
+| VBA one decompressed container / all macro text | 8 MiB / 16 MiB | `adapters.formats.VBA_MAX_DECOMPRESS` / `VBA_MAX_SOURCE_TOTAL` |
 | Wrapped base64/hex blob input | 1 MiB | `Engine._WRAP_MAX_IN`, also the SNMP hex-string decode input cap |
 | Wrapped base64/hex unwrap layers | 32 | `Engine._WRAP_MAX_LAYERS` |
 | Binary strings-carving | 1,000,000 chars (2,000,000 for images/`scan_binaries`) | `adapters.formats.printable_strings()`'s `limit` argument |
@@ -262,6 +267,22 @@ Per-extension size limits applied by `Engine._size_limit()` / `scan_policy` in `
 | No extension, size-gated sniff | 1,048,576 bytes - `sniff_max_size` |
 
 A container format (Office/legacy/PDF/archive/image) that exceeds its size limit is never partially read - `classify_path` turns `scan` back off for it, since these formats can't be usefully head-truncated the way plain text can.
+
+## Format decoders
+
+`Engine` sniffs each file's kind and hands it to a decoder in `adapters.formats`; every extracted segment is scanned (as `source="document"`, or `content` for carved strings) and its label lands in `Finding.notes` as `found in <label>` (the `strings`/`table` labels are not echoed). All segments of one file share the `max_extracted_text` budget:
+
+| Kind | What is extracted | Label |
+|---|---|---|
+| Office / ODF (`.docx`/`.xlsx`/`.pptx`, `.odt`/`.ods`, ...) | document text, `docProps` metadata | per extracted part |
+| **VBA macros, OOXML** (`.xlsm`/`.docm`/`.pptm`, any OOXML with a `vbaProject.bin`) | decompressed macro **source** of every module | `vba:<module>` (e.g. `vba:ThisWorkbook`, `vba:Module1`) |
+| **VBA macros, legacy OLE** (`.xls`/`.doc`/`.ppt`) | carved strings, plus decompressed macro source of every module | `vba:<module>` |
+| PDF (`pdf` extra) | page text, Info dict + XMP metadata | `pdf`, `pdf-metadata` |
+| Images (`image` extra) | EXIF/XMP text (plus carved strings with `scan_binaries`) | `exif` |
+| Zip archives | members, recursively, up to `max_archive_depth` / `max_archive_members` | `member` field |
+| Binaries (`scan_binaries` or `mode="deep"`) | printable-strings carving | (none) |
+
+VBA extraction is a self-contained stdlib OLE2/CFB reader plus an MS-OVBA decompressor (no extra dependency, no extra needed). Module streams are found through the VBA `dir` stream, with a fallback scan of the remaining streams when `dir` is damaged. Every chain walk is bounded against cyclic or out-of-range sector references, and every read is size-capped (see [Size and format caps](#size-and-format-caps)), so a hostile document degrades to "no macro segments" rather than a hang or crash. This is what catches a DB connection string in `ThisWorkbook` or a hard-coded password in `AutoOpen`, which the document's XML parts never contain.
 
 ## Adapters
 
