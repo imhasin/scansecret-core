@@ -42,6 +42,8 @@ content_rules:
     judge: password
     key_reject: '@{PASS_KEY_REJECT}'
     boost: [username, user id, uid, login, server=, host=, domain, connectionstring, jdbc, ldap, smtp, ftp, ssh, admin, root, service]
+    # Windows answer files: <settings pass="oobeSystem"> names a configuration pass, not a password
+    allow_match_regexes: ['(?i)^pass="(?:windowsPE|offlineServicing|generalize|specialize|auditSystem|auditUser|oobeSystem)"$']
     regex: |-
       (?i)(?P<key>@{PASS}[\w.\-\]]{0,20})["'\]]{0,2}[ \t]*(?::=|=>|[:=])[ \t]*@{QV}(?P<val>(?:(?!(?P=q))[^\r\n]){3,120})(?P=q)
     hint: "Move the credential to a secret store / gMSA and rotate it - treat as exposed."
@@ -58,6 +60,7 @@ content_rules:
         - 'password = "changeme_placeholder_xxxx"'
         - 'PasswordNeverExpires = "true"'
         - 'bypass = "something1"'
+        - '<settings pass="oobeSystem">'
         - 'password = "{{ vault_db_password }}"'
         - 'password = "%PASSWORD%"'
         - 'user.password = "settings.pass"'
@@ -93,7 +96,8 @@ content_rules:
     category: credential
     confidence: 0.5
     keywords: [pass, pwd, creds, credential, "pw"]
-    exts: [".txt", ".log", ".md", ".rtf", ".docx", ".doc", ".docm", ".xlsx", ".xls", ".xlsm", ".odt", ".ods", ".pptx", ".ppt", ".pdf", ".one", ".msg", ".eml", ".html", ".htm", ".csv", ""]
+    exts: [".txt", ".log", ".md", ".rtf", ".docx", ".doc", ".docm", ".xlsx", ".xls", ".xlsm", ".odt", ".ods", ".pptx", ".ppt", ".pdf", ".one", ".msg", ".eml", ".html", ".htm", ".csv", "",
+           ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic", ".heif", ".avif", ".webp"]  # images: only their EXIF/XMP text reaches the rules
     group: val
     judge: password
     boost: [username, user name, login, admin, root, service account, domain, server, vpn, wifi, router, switch, firewall]
@@ -166,7 +170,8 @@ content_rules:
     category: credential
     confidence: 0.55
     keywords: [password, passwd, pwd, passcode, "pw", pass]
-    exts: [".txt", ".log", ".md", ".rtf", ".docx", ".doc", ".docm", ".xlsx", ".xls", ".xlsm", ".odt", ".ods", ".pptx", ".ppt", ".pdf", ".one", ".msg", ".eml", ".html", ".htm", ".csv", ""]
+    exts: [".txt", ".log", ".md", ".rtf", ".docx", ".doc", ".docm", ".xlsx", ".xls", ".xlsm", ".odt", ".ods", ".pptx", ".ppt", ".pdf", ".one", ".msg", ".eml", ".html", ".htm", ".csv", "",
+           ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic", ".heif", ".avif", ".webp"]  # images: only their EXIF/XMP text reaches the rules
     group: val
     judge: password
     boost: [reset, helpdesk, ticket, user, account, onboarding, welcome, login]
@@ -189,7 +194,8 @@ content_rules:
     category: credential
     confidence: 0.55
     keywords: [password, passwd, passcode]
-    exts: [".txt", ".log", ".md", ".rtf", ".docx", ".doc", ".docm", ".xlsx", ".xls", ".xlsm", ".odt", ".ods", ".pptx", ".ppt", ".pdf", ".one", ".msg", ".eml", ".html", ".htm", ".csv", ""]
+    exts: [".txt", ".log", ".md", ".rtf", ".docx", ".doc", ".docm", ".xlsx", ".xls", ".xlsm", ".odt", ".ods", ".pptx", ".ppt", ".pdf", ".one", ".msg", ".eml", ".html", ".htm", ".csv", "",
+           ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic", ".heif", ".avif", ".webp"]  # images: only their EXIF/XMP text reaches the rules
     group: val
     judge: password
     regex: |-
@@ -704,6 +710,7 @@ content_rules:
     keywords: ["<value>", "plaintext"]
     group: val
     validators: [unattend_password]
+    allow_regexes: ['(?i)^\*SENSITIVE\*DATA\*DELETED\*$']  # Windows' marker over a password setup already consumed
     regex: |-
       (?is)<(?:Administrator|User|Domain)?Password>\s*<Value>(?P<val>[^<]{4,300})</Value>\s*(?:<PlainText>(?P<pt>true|false)</PlainText>)?
     tests:
@@ -711,6 +718,8 @@ content_rules:
       match:
         - '<AdministratorPassword><Value>Zx9!kLm2pQ</Value><PlainText>true</PlainText></AdministratorPassword>'
         - '<AutoLogon><Password><Value>UABhAHMAcwB3ADAAcgBkADEAMgAzAAAAUABhAHMAcwB3AG8AcgBkAA==</Value><PlainText>false</PlainText></Password></AutoLogon>'
+      nomatch:
+        - '<AdministratorPassword><Value>*SENSITIVE*DATA*DELETED*</Value><PlainText>true</PlainText></AdministratorPassword>'
 
   - id: ad.mdt-bootstrap-password
     name: "MDT / deployment-share credential variable"
@@ -752,18 +761,20 @@ content_rules:
     severity: high
     category: credential
     confidence: 0.85
-    keywords: [password]
+    keywords: [password, passwd, vncpass]  # UltraVNC's ultravnc.ini uses passwd= / passwd2=
     exts: [".ini", ".vnc", ".reg", ".txt", ".conf", ""]
     path: 'vnc'
     group: [val, v2]
     validators: [vnc_decrypt]
     regex: |-
-      (?im)^\s*"?(?:password|passwd|vncpass(?:word)?|password2|passwordviewonly)"?\s*[=:]\s*"?(?:hex:(?P<v2>[0-9A-Fa-f]{2}(?:,[0-9A-Fa-f]{2}){7})|(?:hex:)?(?P<val>[0-9A-Fa-f]{16}))"?\s*$
+      (?im)^\s*"?(?:password|passwd|passwd2|vncpass(?:word)?|password2|passwordviewonly)"?\s*[=:]\s*"?(?:hex:(?P<v2>[0-9A-Fa-f]{2}(?:,[0-9A-Fa-f]{2}){7})|(?:hex:)?(?P<val>[0-9A-Fa-f]{16}))"?\s*$
     tests:
       ext: tightvnc.reg
       match:
         - '"Password"=hex:78,63,af,0d,64,41,72,de'
         - 'Password=7863af0d644172de'
+        - 'passwd=7863af0d644172de'
+        - 'passwd2=7863af0d644172de'
       nomatch:
         - 'PasswordLength=8'
 
@@ -1420,7 +1431,8 @@ content_rules:
     category: credential
     confidence: 0.6
     keywords: [password, passwd, pwd]
-    exts: [".txt", ".log", ".md", ".rtf", ".docx", ".doc", ".docm", ".xlsx", ".xls", ".xlsm", ".odt", ".ods", ".pptx", ".ppt", ".pdf", ".one", ".msg", ".eml", ".html", ".htm", ".csv", ""]
+    exts: [".txt", ".log", ".md", ".rtf", ".docx", ".doc", ".docm", ".xlsx", ".xls", ".xlsm", ".odt", ".ods", ".pptx", ".ppt", ".pdf", ".one", ".msg", ".eml", ".html", ".htm", ".csv", "",
+           ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic", ".heif", ".avif", ".webp"]  # images: only their EXIF/XMP text reaches the rules
     group: val
     judge: password
     regex: |-
@@ -1475,6 +1487,7 @@ content_rules:
     confidence: 0.6
     path: '[\\/](?!(?:passwd|shadow|gshadow|group|opasswd|master\.passwd)-?$)[^\\/]*(?:cred|passw|passwd|pass\b|pwd|secret|login|account|users?)[^\\/]*$'
     not_exts: [".py", ".js", ".ts", ".java", ".cs", ".go", ".rb", ".php", ".c", ".h", ".cpp", ".rs", ".kt", ".swift", ".pl", ".lua", ".sh", ".ps1"]
+    not_label: '^(?:docProps/[\w.]+|meta\.xml)$'  # Office/ODF properties render as "creator: value" lines
     group: val
     judge: password
     max_matches: 25
@@ -1485,6 +1498,7 @@ content_rules:
       match:
         - 'mark:Wint3rIsC0ming7'
         - 'devops:Gr4nite_Pa$$_Blocks_Ev3ry1'
+        - 'manager:Tomc4t!Adm1n'  # Tomcat's manager account: "manager" stays a valid user name here
       nomatch:
         - 'Note: rotate these'
         - 'Username: administrator'

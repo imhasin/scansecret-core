@@ -7,6 +7,35 @@ git tags and follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-04
+
+Fixes from a cross-tool benchmark: a synthetic file-share loot corpus (34 targets, 10 look-alikes)
+scanned alongside gitleaks, betterleaks, trufflehog and nine other scanners. On that corpus,
+value-level hits went from 32/34 to 33/34 at any severity and from 24/34 to 27/34 at >= high,
+with look-alikes flagged going from 4 to 3 (any) and from 1 to 0 (>= high). A synthetic code repo
+(59 secrets) and 66 MB of real source code produce identical findings before and after.
+Regressions are in `tests/test_benchmark_regressions.py`; every value there is synthetic.
+
+### Fixed
+- `unattend.xml`: the configuration-pass names in `<settings pass="...">` (`oobeSystem`,
+  `specialize`, ...) are no longer reported as passwords (only in that `pass="..."` form; the same
+  word assigned to a password key elsewhere is still reported), and the `*SENSITIVE*DATA*DELETED*`
+  marker Windows writes over a consumed password is no longer a critical `ad.unattend-password`.
+- `ad.vnc-password` now runs on UltraVNC's `ultravnc.ini`, which uses `passwd=` and `passwd2=`:
+  the keyword prefilter only knew `password`, so the value was reported as an undecrypted hex
+  string.
+- A `docs/` folder no longer lowers confidence for files that are documents themselves (Office,
+  legacy OLE, PDF, images): on a share, `IT\Docs\` holds the real handover documents. Code,
+  config and Markdown under `docs/` are still demoted. The docs-folder pattern moved from
+  `low_signal_paths` to a new `doc_folder_paths` allowlist key. Identity and e-mail findings in
+  such documents rise from info to low along with everything else in them.
+- Image EXIF/XMP text is now checked by the four password-in-prose rules ("guest wifi password: X"
+  in an `ImageDescription` was extracted but never matched).
+- `cred.colon-pair-in-cred-file` no longer reads Office/ODF document properties (`creator: ...`,
+  `lastModifiedBy: ...`) as user:password pairs in files named like credential stores. It skips
+  only the extracted `docProps/*.xml` / `meta.xml` segments (new `not_label` rule key), so a
+  `company:...` or `creator:...` line in a plain-text credentials file is still reported at high.
+
 ## [0.4.0] - 2026-12-02
 
 Minor release: new detectors, decoding passes and fixes. No change to the `Engine`/adapter API or
@@ -170,7 +199,8 @@ schema, so downstream tools can move from `v0.1.0` without code changes.
 - No detection-logic behaviour change versus the `sharesift-core` package this replaces; this
   release is a pure structural move plus the new walker code, not a rules/scoring change.
 
-[Unreleased]: https://github.com/imhasin/scansecret-core/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/imhasin/scansecret-core/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/imhasin/scansecret-core/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/imhasin/scansecret-core/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/imhasin/scansecret-core/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/imhasin/scansecret-core/compare/v0.1.0...v0.2.0
