@@ -251,6 +251,10 @@ class Engine:
         self._pdf_exts = set(self.policy.get("pdf_exts", []))
         self._archive_exts = set(self.policy.get("archive_exts", []))
         self._image_exts = set(self.policy.get("image_exts", []))
+        # files that are documents themselves: a docs folder does not make these look like samples
+        self._document_exts = set(self.policy.get("doc_exts", [])) | set(self.policy.get("legacy_doc_exts", [])) | set(
+            self.policy.get("pdf_exts", [])
+        ) | self._image_exts
         self._binary_exts = set(self.policy.get("binary_exts", []))
         self._sniff_max = int(self.policy.get("sniff_max_size", 1048576))
         self._unknown_max = int(self.policy.get("unknown_ext_max_size", 262144))
@@ -266,6 +270,18 @@ class Engine:
     def dir_discarded(self, path: str) -> bool:
         p = "\\" + path.strip("\\/") + "\\"
         return any(r.search(p) for r in self.rules.discard.dirs)
+
+    def _low_signal_path(self, ctx: FileCtx) -> bool:
+        """Docs/test/vendor locations lower confidence. A docs folder only does so for
+        files that are not documents: in a source tree docs/ holds Markdown full of
+        example credentials, on a share Docs\\ holds the real Word/Excel/PDF files."""
+        al = self.rules.allow
+        relpath = "\\" + ctx.path
+        if al.low_signal_paths.search(relpath):
+            return True
+        return bool(
+            al.doc_folder_paths is not None and al.doc_folder_paths.search(relpath) and ctx.ext not in self._document_exts
+        )
 
     def classify_path(self, ctx: FileCtx) -> PathDecision:
         d = PathDecision()
@@ -370,8 +386,7 @@ class Engine:
                     notes.append("PKCS#12 bundle is passphrase-protected (offline-crackable with pfx2john)")
                 elif v == "invalid":
                     continue
-            low = self.rules.allow.low_signal_paths.search("\\" + ctx.path)
-            if low:
+            if self._low_signal_path(ctx):
                 conf -= 0.1
             f = self._make_finding(ctx, r.id, r.name, r.category, sev, conf, "filename", notes=notes, hint=r.hint, tags=r.tags)
             out.append(f)
@@ -492,6 +507,8 @@ class Engine:
             if ext in r.not_exts:
                 continue
             if r.path_re is not None and not r.path_re.search(relpath):
+                continue
+            if r.not_label_re is not None and label and r.not_label_re.search(label):
                 continue
             if not self.opts.pii and r.category == "pii":
                 continue
@@ -711,7 +728,7 @@ class Engine:
             notes.append("example/placeholder wording nearby")
         al = self.rules.allow
         relpath = "\\" + ctx.path
-        if al.low_signal_paths.search(relpath):
+        if self._low_signal_path(ctx):
             conf -= 0.2
             notes.append("path looks like docs/test/vendor content")
             if any("weak" in n for n in notes):
