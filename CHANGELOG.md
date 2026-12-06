@@ -7,6 +7,13 @@ git tags and follows
 
 ## [Unreleased]
 
+### Security
+- Format extractors no longer take quadratic time on hostile input: an unterminated
+  `stream`, `(`, `[`, `<x:xmpmeta`, `<row>`, `<c>`, `<si>`, `<t>`, `<Company` or `<` run in a PDF or
+  OOXML part previously cost minutes of CPU per few hundred KB. PDF stream, string, XMP and
+  spreadsheet XML parsing is now linear. `--file-timeout` in consumers only stops waiting on such a
+  file; it cannot interrupt it.
+
 ## [0.5.0] - 2026-12-04
 
 ### Added

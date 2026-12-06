@@ -100,7 +100,38 @@ def printable_strings(data: bytes, limit: int = 1_000_000) -> str:
 
 # ---------------------------------------------------------------- office / pdf
 
-_TAG = re.compile(r"<[^>]+>")
+# "[^<>]" (not "[^>]"): a run of "<" with no ">" fails each start at the next "<" instead of
+# rescanning to the end of the document, so hostile XML cannot make tag stripping quadratic.
+_TAG = re.compile(r"<[^<>]+>")
+
+
+def _spans(xml: str, open_re: "re.Pattern[str]", close: str):
+    """Yield ``(open_match, body)`` for each ``open_re ... close`` block, in linear time.
+
+    ``re`` with a lazy ``(.*?)`` body rescans to the end of the document for every unclosed
+    opener (quadratic on a hostile "<row><row><row>..."); ``str.find`` stops at the first
+    missing closer, and no later opener can be closed either.
+    """
+    pos = 0
+    while True:
+        m = open_re.search(xml, pos)
+        if not m:
+            return
+        e = xml.find(close, m.end())
+        if e < 0:
+            return
+        yield m, xml[m.end():e]
+        pos = e + len(close)
+
+
+_SI_OPEN = re.compile(r"<si>")
+_T_OPEN = re.compile(r"<t[^<>]*>")
+_ROW_OPEN = re.compile(r"<row[^<>]*>")
+_C_OPEN = re.compile(r"<c\s+([^<>]*)>")
+
+
+def _joined_t(xml: str) -> str:
+    return unescape("".join(b for _, b in _spans(xml, _T_OPEN, "</t>")))
 
 
 def _xml_text(xml: str, para_tags=("</w:p>", "</a:p>", "</text:p>", "</text:h>", "<w:br/>", "<w:br ", "</w:tr>", "</row>")) -> str:
@@ -144,9 +175,9 @@ def office_segments(data: bytes) -> List[Tuple[str, str]]:
         shared: List[str] = []
         ss = rd("xl/sharedStrings.xml")
         if ss:
-            for si in re.findall(r"<si>(.*?)</si>", ss, re.S):
-                shared.append(unescape("".join(re.findall(r"<t[^>]*>(.*?)</t>", si, re.S))))
-        sheet_names = re.findall(r'<sheet [^>]*name="([^"]+)"', rd("xl/workbook.xml"))
+            for _, si in _spans(ss, _SI_OPEN, "</si>"):
+                shared.append(_joined_t(si))
+        sheet_names = re.findall(r'<sheet [^<>]*name="([^"]+)"', rd("xl/workbook.xml")[:1_000_000])
         for i, n in enumerate(sorted(x for x in names if re.match(r"xl/worksheets/sheet\d+\.xml$", x))):
             xml = rd(n)
             rows = _sheet_rows(xml, shared)
@@ -189,20 +220,22 @@ _DOCPROPS_TAGS = (
     "cp:category", "cp:contentStatus", "Company", "Manager", "meta:initial-creator", "meta:creator",
 )
 _DOCPROPS_RE = re.compile(
-    r"<(" + "|".join(re.escape(t) for t in _DOCPROPS_TAGS) + r")[^>]*>(.{0,4000}?)</\1>", re.S
+    r"<(" + "|".join(re.escape(t) for t in _DOCPROPS_TAGS) + r")[^<>]*>(.{0,4000}?)</\1>", re.S
 )
-_VT_RE = re.compile(r"<vt:\w+[^>]*>(.{0,2000}?)</vt:\w+>", re.S)
+_DOCPROPS_MAX = 131072  # real docProps parts are a few KB; bounds the per-opener rescans below
+_VT_RE = re.compile(r"<vt:\w+[^<>]*>(.{0,2000}?)</vt:\w+>", re.S)
 
 
 def _docprops_text(xml: str) -> str:
     """``docProps/core.xml`` & co: known identity/property fields as ``tag: value`` lines."""
     out: List[str] = []
+    xml = xml[:_DOCPROPS_MAX]
     for m in _DOCPROPS_RE.finditer(xml):
         val = unescape(_TAG.sub("", m.group(2)))
         if val.strip():
             out.append(f"{m.group(1).rsplit(':', 1)[-1]}: {val.strip()}")
     # docProps/custom.xml: <property name="..."><vt:lpwstr>value</vt:lpwstr></property>
-    for pm in re.finditer(r'<property[^>]*name="([^"]*)"[^>]*>(.{0,2000}?)</property>', xml, re.S):
+    for pm in re.finditer(r'<property[^<>]*name="([^"]*)"[^<>]*>(.{0,2000}?)</property>', xml, re.S):
         vm = _VT_RE.search(pm.group(2))
         if vm and vm.group(1).strip():
             out.append(f"{pm.group(1)}: {unescape(vm.group(1).strip())}")
@@ -211,26 +244,43 @@ def _docprops_text(xml: str) -> str:
 
 def _sheet_rows(xml: str, shared: List[str]) -> List[List[str]]:
     rows: List[List[str]] = []
-    for rm in re.finditer(r"<row[^>]*>(.*?)</row>", xml, re.S):
+    for _, row_body in _spans(xml, _ROW_OPEN, "</row>"):
         cells: List[Tuple[int, str]] = []
-        for cm in re.finditer(r'<c\s+([^>]*?)(?:/>|>(.*?)</c>)', rm.group(1), re.S):
-            attrs, body = cm.group(1), cm.group(2) or ""
+        pos, no_closer = 0, False
+        while True:
+            cm = _C_OPEN.search(row_body, pos)
+            if not cm:
+                break
+            attrs, body = cm.group(1), ""
+            pos = cm.end()
+            if attrs.endswith("/"):  # self-closing <c .../>
+                attrs = attrs[:-1]
+            elif no_closer:
+                continue
+            else:
+                e = row_body.find("</c>", pos)
+                if e < 0:
+                    no_closer = True  # no later <c> can be closed either; don't rescan per opener
+                    continue
+                body, pos = row_body[pos:e], e + 4
             ref = re.search(r'r="([A-Z]+)\d+"', attrs)
             col = _col_index(ref.group(1)) if ref and len(ref.group(1)) <= 3 else len(cells)
             if col >= MAX_XLSX_COLUMN:
                 continue
             t = re.search(r't="(\w+)"', attrs)
-            v = re.search(r"<v>(.*?)</v>", body, re.S)
+            vi = body.find("<v>")
+            vj = body.find("</v>", vi + 3) if vi >= 0 else -1
+            v = body[vi + 3:vj] if vj >= 0 else None
             val = ""
-            if t and t.group(1) == "s" and v:
+            if t and t.group(1) == "s" and v is not None:
                 try:
-                    val = shared[int(v.group(1))]
+                    val = shared[int(v)]
                 except (ValueError, IndexError):
                     val = ""
             elif t and t.group(1) == "inlineStr":
-                val = unescape("".join(re.findall(r"<t[^>]*>(.*?)</t>", body, re.S)))
-            elif v:
-                val = unescape(v.group(1))
+                val = _joined_t(body)
+            elif v is not None:
+                val = unescape(v)
             cells.append((col, val))
         if cells:
             width = max(c for c, _ in cells) + 1
@@ -559,6 +609,29 @@ def ole_vba_segments(data: bytes) -> List[Tuple[str, str]]:
     return _vba_from_ole_bytes(data[:VBA_MAX_BIN])
 
 
+_PDF_STREAM_OPEN = re.compile(rb"stream\r?\n")
+# "[^()\\]" / "[^\[\]]" rather than a lazy ".*?": an unclosed "(((((" or "[[[[[" run then fails each
+# start at the next bracket instead of rescanning the whole (up to 16 MB) stream: linear, not quadratic.
+_PDF_STR_RE = re.compile(rb"\(((?:\\.|[^()\\]){0,2000})\)", re.S)
+_PDF_SHOW_RE = re.compile(rb"\(((?:\\.|[^()\\]){0,2000})\)\s*Tj|\[([^\[\]]{0,20000})\]\s*TJ", re.S)
+
+
+def _pdf_streams(data: bytes):
+    """Yield the raw bytes between ``stream\\n`` and ``\\nendstream`` markers (linear time:
+    a lazy regex rescans to EOF for every unterminated "stream" keyword)."""
+    pos = 0
+    while True:
+        m = _PDF_STREAM_OPEN.search(data, pos)
+        if not m:
+            return
+        e = data.find(b"endstream", m.end())
+        if e < 0:
+            return
+        body = data[m.end():e]
+        yield body[:-2] if body.endswith(b"\r\n") else body[:-1] if body.endswith(b"\n") else body
+        pos = e + 9
+
+
 def pdf_text(data: bytes) -> str:
     try:  # best quality when available
         from pypdf import PdfReader  # type: ignore
@@ -569,8 +642,7 @@ def pdf_text(data: bytes) -> str:
         pass
     out: List[str] = []
     budget = PDF_TOTAL_MAX
-    for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, re.S):
-        blob = m.group(1)
+    for blob in _pdf_streams(data):
         try:  # bounded inflate: a flate bomb stream can't blow up memory
             blob = zlib.decompressobj().decompress(blob, min(PDF_STREAM_MAX, max(budget, 0)) or 1)
             budget -= len(blob)
@@ -579,8 +651,8 @@ def pdf_text(data: bytes) -> str:
         if budget <= 0:
             break
         if b"Tj" in blob or b"TJ" in blob:
-            for t in re.finditer(rb"\((.*?)(?<!\\)\)\s*Tj|\[(.*?)\]\s*TJ", blob, re.S):
-                piece = t.group(1) or b"".join(re.findall(rb"\((.*?)(?<!\\)\)", t.group(2) or b"", re.S))
+            for t in _PDF_SHOW_RE.finditer(blob):
+                piece = t.group(1) or b"".join(_PDF_STR_RE.findall(t.group(2) or b""))
                 out.append(piece.decode("latin-1", "replace").replace("\\(", "(").replace("\\)", ")"))
             out.append("\n")
     txt = "".join(out)
@@ -591,7 +663,25 @@ _PDF_META_FIELDS = (b"Author", b"Producer", b"Creator", b"Keywords", b"Subject",
 # Bounded body ({0,2000}) so a hostile file full of "(((((..." can't make this
 # quadratic - the longest possible match is still O(1) per start position.
 _PDF_LIT_RE = re.compile(rb"/(" + b"|".join(_PDF_META_FIELDS) + rb")\s*\(((?:\\.|[^()\\]){0,2000})\)")
-_XMP_RE = re.compile(rb"<x:xmpmeta[\s\S]{0,200000}?</x:xmpmeta>")
+_XMP_MAX = 200000
+
+
+def _find_xmp(data: bytes) -> Optional[bytes]:
+    """First ``<x:xmpmeta>...</x:xmpmeta>`` packet up to 200 KB, found in linear time (a bounded
+    lazy regex still rescans 200 KB per unterminated opener)."""
+    open_, close = b"<x:xmpmeta", b"</x:xmpmeta>"
+    pos, end = 0, -1
+    while True:
+        s = data.find(open_, pos)
+        if s < 0:
+            return None
+        if end < s:
+            end = data.find(close, s)
+            if end < 0:
+                return None
+        if end + len(close) - s <= _XMP_MAX + len(open_) + len(close):
+            return data[s:end + len(close)]
+        pos = s + 1
 
 
 def pdf_metadata_text(data: bytes) -> str:
@@ -623,9 +713,9 @@ def pdf_metadata_text(data: bytes) -> str:
             val = m.group(2).decode("latin-1", "replace").replace("\\(", "(").replace("\\)", ")")
             if val.strip():
                 lines.append(f"PDF:{key}: {val[:2000]}")
-    xm = _XMP_RE.search(data[:5_000_000])
+    xm = _find_xmp(data[:5_000_000])
     if xm:
-        lines.append("PDF:XMP: " + _xml_text(xm.group(0).decode("utf-8", "replace"))[:4000])
+        lines.append("PDF:XMP: " + _xml_text(xm.decode("utf-8", "replace"))[:4000])
     return "\n".join(lines[:200])
 
 
@@ -668,9 +758,9 @@ def image_metadata_text(data: bytes) -> str:
                 lines.append(f"EXIF:GPS{name}: {val}")
     except Exception:
         pass
-    xm = _XMP_RE.search(data[:2_000_000])
+    xm = _find_xmp(data[:2_000_000])
     if xm:
-        lines.append("EXIF:XMP: " + _xml_text(xm.group(0).decode("utf-8", "replace"))[:4000])
+        lines.append("EXIF:XMP: " + _xml_text(xm.decode("utf-8", "replace"))[:4000])
     return "\n".join(lines[:300])
 
 
